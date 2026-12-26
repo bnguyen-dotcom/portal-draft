@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useActionState, useState } from "react";
+import { login } from "./actions";
 
 const inputClass =
   "h-11 w-full rounded-lg border border-zinc-400 bg-transparent px-3 text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 dark:border-zinc-600";
@@ -8,16 +9,13 @@ const inputClass =
 export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
 
-  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    // TODO: send the username and password to the backend.
-    // const formData = new FormData(event.currentTarget);
-  }
+  const [state, formAction, pending] = useActionState(login, {
+    error: "",
+    username: "",
+  });
 
   return (
-    // method="post" keeps the password out of the URL if the form is
-    // submitted before JavaScript has loaded.
-    <form method="post" onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form action={formAction} className="flex flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <label htmlFor="username" className="text-sm font-medium">
           Username
@@ -27,6 +25,7 @@ export default function LoginForm() {
           name="username"
           type="text"
           autoComplete="username"
+          defaultValue={state.username}
           autoCapitalize="none"
           spellCheck={false}
           required
@@ -58,11 +57,19 @@ export default function LoginForm() {
         </div>
       </div>
 
+      <p
+        aria-live="polite"
+        className="text-sm text-red-600 empty:hidden dark:text-red-400"
+      >
+        {state.error}
+      </p>
+
       <button
         type="submit"
-        className="h-11 cursor-pointer rounded-lg bg-blue-600 font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        disabled={pending}
+        className="h-11 cursor-pointer rounded-lg bg-blue-600 font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
       >
-        Sign in
+        {pending ? "Signing in…" : "Sign in"}
       </button>
     </form>
   );
