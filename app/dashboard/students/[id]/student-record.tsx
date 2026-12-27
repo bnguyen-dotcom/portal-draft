@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { query } from "../../../lib/db";
 import { isUuid } from "../../../lib/uuid";
+import StudentDocuments from "./student-documents";
 
 type Student = Record<
   | "first_name"
@@ -159,6 +160,12 @@ export default async function StudentRecord({ id }: { id: string }) {
             ["Address", address],
           ]}
         />
+      </Card>
+
+      <Card title="Documents">
+        <Suspense fallback={<p>Loading documents…</p>}>
+          <StudentDocuments studentId={id} />
+        </Suspense>
       </Card>
 
       <Card title="Enrollments">
