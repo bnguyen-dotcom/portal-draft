@@ -13,7 +13,7 @@ import StudentPhoto from "./student-photo";
 
 const PAGE_SIZE = 25;
 
-type StudentRow = {
+export type StudentRow = {
   id: string;
   student_id: string;
   first_name: string;
@@ -30,7 +30,7 @@ const latestEnrollment = (column: "school_id" | "grade_level") =>
     WHERE en.student_uuid = s.id
     ORDER BY en.entry_date DESC, en.enrollment_id LIMIT 1)`;
 
-async function loadStudents(
+export async function loadStudents(
   search: string,
   filters: Filters,
   requestedPage: number,
@@ -92,9 +92,9 @@ async function loadStudents(
 }
 
 /** Builds a link to the list, leaving out anything that isn't set. */
-function listHref(search: string, filters: Filters, page?: number) {
+export function listHref(search: string, filters: Filters, page?: number) {
   return {
-    pathname: "/dashboard",
+    pathname: "/dashboard/students",
     query: {
       ...(search && { q: search }),
       ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)),
@@ -193,6 +193,66 @@ function PageLink({
   );
 }
 
+/** The rows of a list of students, each linking to the full record. */
+export function StudentTable({
+  rows,
+  photoUrls,
+}: {
+  rows: StudentRow[];
+  photoUrls: Map<string, string>;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+      <table className="w-full text-left text-sm">
+        <thead className="border-b border-zinc-200 dark:border-zinc-800">
+          <tr>
+            {["Name", "Student ID", "School", "Grade", "Status"].map(
+              (heading) => (
+                <th
+                  key={heading}
+                  scope="col"
+                  className="px-4 py-3 font-semibold whitespace-nowrap"
+                >
+                  {heading}
+                </th>
+              ),
+            )}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+          {rows.map((student) => (
+            <tr key={student.id}>
+              <td className="px-4 py-2">
+                <div className="flex items-center gap-3">
+                  <StudentPhoto
+                    url={photoUrls.get(student.id)}
+                    firstName={student.first_name}
+                    lastName={student.last_name}
+                    size="small"
+                  />
+                  <span>
+                    <Link
+                      href={`/dashboard/students/${student.id}`}
+                      className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      {student.last_name}, {student.first_name}
+                    </Link>
+                    {student.preferred_name && ` (${student.preferred_name})`}
+                  </span>
+                </div>
+              </td>
+              <td className="px-4 py-3">{student.student_id}</td>
+              <td className="px-4 py-3">{student.school_name ?? "—"}</td>
+              <td className="px-4 py-3">{student.grade_level ?? "—"}</td>
+              <td className="px-4 py-3">{student.status}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default async function StudentList({
   search,
   filters,
@@ -232,7 +292,7 @@ export default async function StudentList({
       {/* The key resets the fields and closes the menu when the list changes. */}
       <Form
         key={JSON.stringify([search, filters])}
-        action="/dashboard"
+        action="/dashboard/students"
         className="mb-4 flex flex-wrap gap-2"
       >
         <input
@@ -253,7 +313,7 @@ export default async function StudentList({
         <FilterMenu filters={filters} options={options} />
         {isNarrowed && (
           <Link
-            href="/dashboard"
+            href="/dashboard/students"
             className="flex h-11 items-center px-2 text-sm font-medium hover:underline"
           >
             Clear all
@@ -286,54 +346,7 @@ export default async function StudentList({
         </p>
       ) : (
         <>
-          <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-zinc-200 dark:border-zinc-800">
-                <tr>
-                  {["Name", "Student ID", "School", "Grade", "Status"].map(
-                    (heading) => (
-                      <th
-                        key={heading}
-                        scope="col"
-                        className="px-4 py-3 font-semibold whitespace-nowrap"
-                      >
-                        {heading}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-                {rows.map((student) => (
-                  <tr key={student.id}>
-                    <td className="px-4 py-2">
-                      <div className="flex items-center gap-3">
-                        <StudentPhoto
-                          url={photoUrls.get(student.id)}
-                          firstName={student.first_name}
-                          lastName={student.last_name}
-                          size="small"
-                        />
-                        <span>
-                          <Link
-                            href={`/dashboard/students/${student.id}`}
-                            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                          >
-                            {student.last_name}, {student.first_name}
-                          </Link>
-                          {student.preferred_name && ` (${student.preferred_name})`}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">{student.student_id}</td>
-                    <td className="px-4 py-3">{student.school_name ?? "—"}</td>
-                    <td className="px-4 py-3">{student.grade_level ?? "—"}</td>
-                    <td className="px-4 py-3">{student.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <StudentTable rows={rows} photoUrls={photoUrls} />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               {total.toLocaleString("en-US")}{" "}

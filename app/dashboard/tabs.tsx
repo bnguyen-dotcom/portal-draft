@@ -1,0 +1,62 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const tabs = [
+  { label: "Home", href: "/dashboard", sections: [] },
+  {
+    label: "Students",
+    href: "/dashboard/students",
+    sections: [
+      "/dashboard/students",
+      "/dashboard/add/students",
+      "/dashboard/add/enrollments",
+      "/dashboard/add/guardians",
+    ],
+  },
+  {
+    label: "Schools",
+    href: "/dashboard/schools",
+    sections: ["/dashboard/schools", "/dashboard/add/schools"],
+  },
+];
+
+/** The tab bar without a highlighted tab, shown until the URL is known. */
+export function TabBar({ pathname }: { pathname?: string }) {
+  return (
+    <nav aria-label="Main" className="mx-auto max-w-5xl overflow-x-auto">
+      <ul className="flex gap-1">
+        {tabs.map(({ label, href, sections }) => {
+          const isActive =
+            pathname === href ||
+            sections.some(
+              (section) =>
+                pathname === section || pathname?.startsWith(`${section}/`),
+            );
+          return (
+            <li key={href}>
+              <Link
+                href={href}
+                aria-current={
+                  pathname === href ? "page" : isActive ? "true" : undefined
+                }
+                className={`flex h-11 items-center border-b-2 px-4 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${
+                  isActive
+                    ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400"
+                    : "border-transparent text-zinc-600 hover:border-zinc-300 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-50"
+                }`}
+              >
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+export default function Tabs() {
+  return <TabBar pathname={usePathname()} />;
+}

@@ -30,6 +30,14 @@ export function readFilters(
   return filters;
 }
 
+/** Sorts grades in school order: K, 1, 2 … 12. */
+export function compareGrades(a: string, b: string) {
+  return (
+    Number(b === "K") - Number(a === "K") ||
+    a.localeCompare(b, "en", { numeric: true })
+  );
+}
+
 /** Loads the choices for each filter from the values that are in use. */
 export async function loadFilterOptions(): Promise<FilterOptions> {
   const { rows } = await query<{
@@ -57,15 +65,11 @@ export async function loadFilterOptions(): Promise<FilterOptions> {
   for (const { filter, value, label } of rows) {
     options[filter].push({ value, label });
   }
-  // Numeric sorting puts grade 10 after 9 rather than after 1.
   for (const name of filterNames) {
     options[name].sort((a, b) =>
       a.label.localeCompare(b.label, "en", { numeric: true }),
     );
   }
-  // Kindergarten comes before grade 1.
-  options.grade.sort(
-    (a, b) => Number(b.value === "K") - Number(a.value === "K"),
-  );
+  options.grade.sort((a, b) => compareGrades(a.value, b.value));
   return options;
 }

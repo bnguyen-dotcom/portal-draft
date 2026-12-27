@@ -30,6 +30,21 @@ function describeError(code: string | undefined) {
   }
 }
 
+/** The page that shows a new record. */
+function newRecordPath(table: string, row: Record<string, string>) {
+  switch (table) {
+    case "students":
+      return `/dashboard/students/${row.id}`;
+    case "enrollments":
+    case "guardians":
+      return `/dashboard/students/${row.student_uuid}`;
+    case "schools":
+      return `/dashboard/schools/${encodeURIComponent(row.school_id)}`;
+    default:
+      return `/dashboard/tables?table=${table}`;
+  }
+}
+
 export async function addRecord(
   table: string,
   previous: FormState,
@@ -88,12 +103,14 @@ export async function addRecord(
   // Table and column names come from forms.ts, never from the request.
   const placeholders = params.map((_, index) => `$${index + 1}`);
   const columnList = columns.map((name) => pg.escapeIdentifier(name)).join(", ");
+  let path: string;
   try {
-    await query(
+    const { rows } = await query<Record<string, string>>(
       `INSERT INTO public.${pg.escapeIdentifier(table)} (${columnList})
-       VALUES (${placeholders.join(", ")})`,
+       VALUES (${placeholders.join(", ")}) RETURNING *`,
       params,
     );
+    path = newRecordPath(table, rows[0]);
   } catch (error) {
     // Log the code only: the full error can contain student details.
     const { code } = error as { code?: string };
@@ -101,8 +118,8 @@ export async function addRecord(
     return fail(describeError(code));
   }
 
-  revalidatePath("/dashboard");
-  redirect(`/dashboard?table=${table}`);
+  revalidatePath("/dashboard", "layout");
+  redirect(path);
 }
 
 /**

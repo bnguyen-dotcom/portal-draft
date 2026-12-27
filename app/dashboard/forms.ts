@@ -14,6 +14,8 @@ export type Field = {
 
 export type TableForm = {
   title: string;
+  /** Where the Cancel link goes. */
+  cancelHref: string;
   fields: Field[];
   /**
    * Asks for a 10-digit student_id, then saves that student's id and district
@@ -44,6 +46,7 @@ const student: Field = {
 export const forms: Record<string, TableForm> = {
   students: {
     title: "Add student",
+    cancelHref: "/dashboard/students",
     tracksUser: true,
     fields: [
       district,
@@ -82,6 +85,7 @@ export const forms: Record<string, TableForm> = {
   },
   enrollments: {
     title: "Add enrollment",
+    cancelHref: "/dashboard/students",
     belongsToStudent: true,
     tracksUser: true,
     fields: [
@@ -107,6 +111,7 @@ export const forms: Record<string, TableForm> = {
   },
   guardians: {
     title: "Add guardian",
+    cancelHref: "/dashboard/students",
     belongsToStudent: true,
     tracksUser: true,
     fields: [
@@ -124,6 +129,7 @@ export const forms: Record<string, TableForm> = {
   },
   schools: {
     title: "Add school",
+    cancelHref: "/dashboard/schools",
     fields: [
       district,
       {
@@ -142,6 +148,7 @@ export const forms: Record<string, TableForm> = {
   },
   districts: {
     title: "Add district",
+    cancelHref: "/dashboard",
     fields: [
       {
         name: "district_id",

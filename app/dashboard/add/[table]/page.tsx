@@ -84,7 +84,7 @@ async function AddRecord({
         <RecordForm
           key={table}
           action={addRecord.bind(null, table)}
-          cancelHref="/dashboard"
+          cancelHref={form.cancelHref}
           fields={form.fields}
           options={options}
         />
@@ -103,7 +103,7 @@ export default function AddRecordPage({
           href="/dashboard"
           className="mb-6 inline-block text-sm font-medium hover:underline"
         >
-          ← Back to dashboard
+          ← Home
         </Link>
         <Suspense fallback={<p>Loading…</p>}>
           <AddRecord params={params} />

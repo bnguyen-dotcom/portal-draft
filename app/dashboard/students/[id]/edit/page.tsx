@@ -72,10 +72,10 @@ export default function EditStudentPage({
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
       <div className="mx-auto w-full max-w-3xl">
         <Link
-          href="/dashboard"
+          href="/dashboard/students"
           className="mb-6 inline-block text-sm font-medium hover:underline"
         >
-          ← Back to dashboard
+          ← All students
         </Link>
         <h1 className="mb-6 text-2xl font-semibold tracking-tight">
           Edit student

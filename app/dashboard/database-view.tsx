@@ -74,7 +74,7 @@ export default async function DatabaseView({ table }: { table?: string }) {
         {tables.map((name) => (
           <Link
             key={name}
-            href={{ pathname: "/dashboard", query: { table: name } }}
+            href={{ pathname: "/dashboard/tables", query: { table: name } }}
             scroll={false}
             aria-current={name === selected ? "page" : undefined}
             className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 aria-[current=page]:border-blue-600 aria-[current=page]:bg-blue-600 aria-[current=page]:text-white dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-900"
