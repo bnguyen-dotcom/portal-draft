@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# public AWS certificate, needed to connect to RDS
+!global-bundle.pem

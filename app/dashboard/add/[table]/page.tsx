@@ -1,0 +1,114 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
+import { getPool } from "../../../lib/db";
+import { getUser } from "../../../lib/session";
+import { addRecord } from "../../actions";
+import { forms, type Field } from "../../forms";
+import RecordForm, { type Option } from "../../record-form";
+
+export const metadata: Metadata = {
+  title: "Add record | Portal",
+};
+
+const optionQueries: Record<NonNullable<Field["source"]>, string> = {
+  districts: `SELECT district_id AS value, district_name AS label
+    FROM public.districts ORDER BY district_name`,
+  schools: `SELECT s.school_id AS value,
+      s.school_name || ' (' || d.district_name || ')' AS label
+    FROM public.schools s JOIN public.districts d USING (district_id)
+    ORDER BY s.school_name`,
+};
+
+/** Loads the choices for every select, keyed by field name. */
+async function loadOptions(fields: Field[]) {
+  const options: Record<string, Option[]> = {};
+  for (const field of fields) {
+    if (field.options) {
+      options[field.name] = field.options.map((value) => ({
+        value,
+        label: value,
+      }));
+    } else if (field.source) {
+      const { rows } = await getPool().query<Option>(
+        optionQueries[field.source],
+      );
+      options[field.name] = rows;
+    }
+  }
+  return options;
+}
+
+async function AddRecord({
+  params,
+}: Pick<PageProps<"/dashboard/add/[table]">, "params">) {
+  const user = await getUser();
+  if (!user) redirect("/");
+
+  const { table } = await params;
+  if (!Object.hasOwn(forms, table)) notFound();
+  const form = forms[table];
+
+  const options = await loadOptions(form.fields).catch(
+    (error: { code?: string }) => {
+      console.error("Loading form choices failed:", error.code ?? error);
+      return null;
+    },
+  );
+  const missing =
+    options &&
+    form.fields.find((field) => field.source && !options[field.name].length);
+
+  return (
+    <>
+      <h1 className="mb-6 text-2xl font-semibold tracking-tight">
+        {form.title}
+      </h1>
+      {!options ? (
+        <p role="alert" className="text-red-600 dark:text-red-400">
+          Couldn&apos;t load this form. Check that the database is connected and
+          its tables have been created.
+        </p>
+      ) : missing?.source ? (
+        <p>
+          You need to add a {missing.label.toLowerCase()} first.{" "}
+          <Link
+            href={`/dashboard/add/${missing.source}`}
+            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+          >
+            {forms[missing.source].title}
+          </Link>
+        </p>
+      ) : (
+        <RecordForm
+          key={table}
+          action={addRecord.bind(null, table)}
+          cancelHref="/dashboard"
+          fields={form.fields}
+          options={options}
+        />
+      )}
+    </>
+  );
+}
+
+export default function AddRecordPage({
+  params,
+}: PageProps<"/dashboard/add/[table]">) {
+  return (
+    <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
+      <div className="mx-auto w-full max-w-3xl">
+        <Link
+          href="/dashboard"
+          className="mb-6 inline-block text-sm font-medium hover:underline"
+        >
+          ← Back to dashboard
+        </Link>
+        <Suspense fallback={<p>Loading…</p>}>
+          <AddRecord params={params} />
+        </Suspense>
+      </div>
+    </main>
+  );
+}
