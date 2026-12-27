@@ -1,6 +1,13 @@
 import Form from "next/form";
 import Link from "next/link";
 import { query } from "../lib/db";
+import {
+  filterLabels,
+  filterNames,
+  loadFilterOptions,
+  type FilterOptions,
+  type Filters,
+} from "./student-filters";
 
 const PAGE_SIZE = 25;
 
@@ -15,7 +22,17 @@ type StudentRow = {
   grade_level: string | null;
 };
 
-async function loadStudents(search: string, requestedPage: number) {
+/** One column of the student's most recent enrollment. */
+const latestEnrollment = (column: "school_id" | "grade_level") =>
+  `(SELECT en.${column} FROM public.enrollments en
+    WHERE en.student_uuid = s.id
+    ORDER BY en.entry_date DESC, en.enrollment_id LIMIT 1)`;
+
+async function loadStudents(
+  search: string,
+  filters: Filters,
+  requestedPage: number,
+) {
   // Every word must appear in a name or ID, so "ana lopez" finds Ana Lopez.
   // The escaping makes % and _ match literally.
   const patterns = search
@@ -23,12 +40,29 @@ async function loadStudents(search: string, requestedPage: number) {
     .filter(Boolean)
     .slice(0, 5)
     .map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
-  const where = `concat_ws(' ', s.first_name, s.middle_name, s.last_name,
-    s.preferred_name, s.student_id, s.local_id) ILIKE ALL ($1::text[])`;
+  const params: unknown[] = [patterns];
+  const conditions = [
+    `concat_ws(' ', s.first_name, s.middle_name, s.last_name,
+      s.preferred_name, s.student_id, s.local_id) ILIKE ALL ($1::text[])`,
+  ];
+
+  const filterColumns = {
+    school: latestEnrollment("school_id"),
+    grade: latestEnrollment("grade_level"),
+    status: "s.status",
+    gender: "s.gender",
+    language: "s.home_language",
+  };
+  for (const name of filterNames) {
+    if (!filters[name]) continue;
+    params.push(filters[name]);
+    conditions.push(`${filterColumns[name]} = $${params.length}`);
+  }
+  const where = conditions.join(" AND ");
 
   const count = await query<{ total: number }>(
     `SELECT count(*)::int AS total FROM public.students s WHERE ${where}`,
-    [patterns],
+    params,
   );
   const { total } = count.rows[0];
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -39,27 +73,104 @@ async function loadStudents(search: string, requestedPage: number) {
        s.status, e.school_name, e.grade_level
      FROM (
        SELECT * FROM public.students s WHERE ${where}
-       ORDER BY s.last_name, s.first_name, s.id LIMIT $2 OFFSET $3
+       ORDER BY s.last_name, s.first_name, s.id
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}
      ) s
      LEFT JOIN LATERAL (
        SELECT sc.school_name, en.grade_level
        FROM public.enrollments en JOIN public.schools sc USING (school_id)
        WHERE en.student_uuid = s.id
-       ORDER BY en.entry_date DESC LIMIT 1
+       ORDER BY en.entry_date DESC, en.enrollment_id LIMIT 1
      ) e ON true
      ORDER BY s.last_name, s.first_name, s.id`,
-    [patterns, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+    [...params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
   );
   return { rows, total, page, pageCount };
 }
 
+/** Builds a link to the list, leaving out anything that isn't set. */
+function listHref(search: string, filters: Filters, page?: number) {
+  return {
+    pathname: "/dashboard",
+    query: {
+      ...(search && { q: search }),
+      ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)),
+      ...(page && { page }),
+    },
+  };
+}
+
+function FilterMenu({
+  filters,
+  options,
+}: {
+  filters: Filters;
+  options: FilterOptions;
+}) {
+  const activeCount = Object.keys(filters).length;
+  return (
+    <details className="relative">
+      <summary
+        aria-label={`Filters, ${activeCount} active`}
+        title="Filters"
+        className="flex h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-zinc-400 bg-white px-3 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-600 dark:bg-zinc-950 dark:hover:bg-zinc-900 [&::-webkit-details-marker]:hidden"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="size-5"
+        >
+          <path d="M3 4h18l-7 8.5V19l-4 2v-8.5L3 4z" />
+        </svg>
+        {activeCount > 0 && (
+          <span className="flex size-5 items-center justify-center rounded-full bg-blue-600 text-xs font-medium text-white">
+            {activeCount}
+          </span>
+        )}
+      </summary>
+      <div className="absolute right-0 z-10 mt-2 flex w-72 flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-lg dark:border-zinc-700 dark:bg-zinc-950">
+        {filterNames.map((name) => (
+          <label key={name} className="flex flex-col gap-1.5 text-sm font-medium">
+            {filterLabels[name]}
+            <select
+              name={name}
+              defaultValue={filters[name] ?? ""}
+              className="h-10 w-full rounded-lg border border-zinc-400 bg-white px-2 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 dark:border-zinc-600 dark:bg-zinc-950"
+            >
+              <option value="">Any</option>
+              {options[name].map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <button
+          type="submit"
+          className="h-10 cursor-pointer rounded-lg bg-blue-600 font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        >
+          Apply filters
+        </button>
+      </div>
+    </details>
+  );
+}
+
 function PageLink({
   search,
+  filters,
   page,
   disabled,
   children,
 }: {
   search: string;
+  filters: Filters;
   page: number;
   disabled: boolean;
   children: string;
@@ -71,10 +182,7 @@ function PageLink({
   }
   return (
     <Link
-      href={{
-        pathname: "/dashboard",
-        query: { ...(search && { q: search }), page },
-      }}
+      href={listHref(search, filters, page)}
       className={`${className} bg-white hover:bg-zinc-100 dark:bg-zinc-950 dark:hover:bg-zinc-900`}
     >
       {children}
@@ -84,17 +192,20 @@ function PageLink({
 
 export default async function StudentList({
   search,
+  filters,
   page: requestedPage,
 }: {
   search: string;
+  filters: Filters;
   page: number;
 }) {
-  const data = await loadStudents(search, requestedPage).catch(
-    (error: Error) => {
-      console.error("Loading students failed:", error.message);
-      return null;
-    },
-  );
+  const data = await Promise.all([
+    loadStudents(search, filters, requestedPage),
+    loadFilterOptions(),
+  ]).catch((error: Error) => {
+    console.error("Loading students failed:", error.message);
+    return null;
+  });
 
   if (!data) {
     return (
@@ -104,12 +215,24 @@ export default async function StudentList({
     );
   }
 
-  const { rows, total, page, pageCount } = data;
+  const [{ rows, total, page, pageCount }, options] = data;
+  const activeFilters = filterNames.flatMap((name) => {
+    const value = filters[name];
+    if (!value) return [];
+    const label =
+      options[name].find((option) => option.value === value)?.label ?? value;
+    return [{ name, label }];
+  });
+  const isNarrowed = search !== "" || activeFilters.length > 0;
   return (
     <>
-      <Form action="/dashboard" className="mb-4 flex flex-wrap gap-2">
+      {/* The key resets the fields and closes the menu when the list changes. */}
+      <Form
+        key={JSON.stringify([search, filters])}
+        action="/dashboard"
+        className="mb-4 flex flex-wrap gap-2"
+      >
         <input
-          key={search}
           type="search"
           name="q"
           defaultValue={search}
@@ -124,18 +247,40 @@ export default async function StudentList({
         >
           Search
         </button>
-        {search && (
+        <FilterMenu filters={filters} options={options} />
+        {isNarrowed && (
           <Link
             href="/dashboard"
             className="flex h-11 items-center px-2 text-sm font-medium hover:underline"
           >
-            Clear
+            Clear all
           </Link>
         )}
       </Form>
 
+      {activeFilters.length > 0 && (
+        <ul aria-label="Active filters" className="mb-4 flex flex-wrap gap-2">
+          {activeFilters.map(({ name, label }) => (
+            <li key={name}>
+              <Link
+                href={listHref(search, { ...filters, [name]: undefined })}
+                aria-label={`Remove filter ${filterLabels[name]}: ${label}`}
+                className="flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-1 text-sm text-blue-900 hover:bg-blue-200 dark:bg-blue-950 dark:text-blue-100 dark:hover:bg-blue-900"
+              >
+                {filterLabels[name]}: {label}
+                <span aria-hidden="true">×</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {rows.length === 0 ? (
-        <p>{search ? `No students match "${search}".` : "No students yet."}</p>
+        <p>
+          {isNarrowed
+            ? "No students match your search and filters."
+            : "No students yet."}
+        </p>
       ) : (
         <>
           <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
@@ -183,11 +328,17 @@ export default async function StudentList({
               {pageCount.toLocaleString("en-US")}
             </p>
             <nav aria-label="Student pages" className="flex gap-2">
-              <PageLink search={search} page={page - 1} disabled={page <= 1}>
+              <PageLink
+                search={search}
+                filters={filters}
+                page={page - 1}
+                disabled={page <= 1}
+              >
                 Previous
               </PageLink>
               <PageLink
                 search={search}
+                filters={filters}
                 page={page + 1}
                 disabled={page >= pageCount}
               >

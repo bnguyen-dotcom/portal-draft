@@ -6,6 +6,7 @@ import { logout } from "../actions";
 import { getUser } from "../lib/session";
 import DatabaseView from "./database-view";
 import { forms } from "./forms";
+import { readFilters } from "./student-filters";
 import StudentList from "./student-list";
 
 export const metadata: Metadata = {
@@ -18,7 +19,8 @@ async function DashboardContent({
   const user = await getUser();
   if (!user) redirect("/");
 
-  const { table, q, page } = await searchParams;
+  const urlParams = await searchParams;
+  const { table, q, page } = urlParams;
   const search = typeof q === "string" ? q.trim().slice(0, 100) : "";
   const pageNumber = /^[1-9]\d{0,5}$/.test(String(page)) ? Number(page) : 1;
 
@@ -58,7 +60,11 @@ async function DashboardContent({
         <section className="mt-10">
           <h2 className="mb-4 text-xl font-semibold">Student records</h2>
           <Suspense fallback={<p>Loading students…</p>}>
-            <StudentList search={search} page={pageNumber} />
+            <StudentList
+              search={search}
+              filters={readFilters(urlParams)}
+              page={pageNumber}
+            />
           </Suspense>
         </section>
         <section className="mt-12">
