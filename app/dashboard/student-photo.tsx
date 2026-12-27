@@ -1,0 +1,35 @@
+/** A round profile photo, or the student's initials if there isn't one. */
+export default function StudentPhoto({
+  url,
+  firstName,
+  lastName,
+  size,
+}: {
+  url: string | undefined;
+  firstName: string;
+  lastName: string;
+  size: "small" | "large";
+}) {
+  const sizeClass = size === "small" ? "size-9 text-xs" : "size-24 text-2xl";
+  if (url) {
+    return (
+      // The links are private and expire, so next/image can't optimize them.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={url}
+        // In the list, the name is right beside the photo.
+        alt={size === "small" ? "" : `Photo of ${firstName} ${lastName}`}
+        className={`${sizeClass} shrink-0 rounded-full bg-zinc-200 object-cover dark:bg-zinc-800`}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={`${sizeClass} flex shrink-0 items-center justify-center rounded-full bg-zinc-200 font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300`}
+    >
+      {firstName.charAt(0)}
+      {lastName.charAt(0)}
+    </span>
+  );
+}

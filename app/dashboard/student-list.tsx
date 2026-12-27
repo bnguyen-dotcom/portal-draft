@@ -1,6 +1,7 @@
 import Form from "next/form";
 import Link from "next/link";
 import { query } from "../lib/db";
+import { getPhotoUrls } from "../lib/photos";
 import {
   filterLabels,
   filterNames,
@@ -8,6 +9,7 @@ import {
   type FilterOptions,
   type Filters,
 } from "./student-filters";
+import StudentPhoto from "./student-photo";
 
 const PAGE_SIZE = 25;
 
@@ -85,7 +87,8 @@ async function loadStudents(
      ORDER BY s.last_name, s.first_name, s.id`,
     [...params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
   );
-  return { rows, total, page, pageCount };
+  const photoUrls = await getPhotoUrls(rows.map((row) => row.id));
+  return { rows, photoUrls, total, page, pageCount };
 }
 
 /** Builds a link to the list, leaving out anything that isn't set. */
@@ -215,7 +218,7 @@ export default async function StudentList({
     );
   }
 
-  const [{ rows, total, page, pageCount }, options] = data;
+  const [{ rows, photoUrls, total, page, pageCount }, options] = data;
   const activeFilters = filterNames.flatMap((name) => {
     const value = filters[name];
     if (!value) return [];
@@ -303,14 +306,24 @@ export default async function StudentList({
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
                 {rows.map((student) => (
                   <tr key={student.id}>
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/dashboard/students/${student.id}`}
-                        className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        {student.last_name}, {student.first_name}
-                      </Link>
-                      {student.preferred_name && ` (${student.preferred_name})`}
+                    <td className="px-4 py-2">
+                      <div className="flex items-center gap-3">
+                        <StudentPhoto
+                          url={photoUrls.get(student.id)}
+                          firstName={student.first_name}
+                          lastName={student.last_name}
+                          size="small"
+                        />
+                        <span>
+                          <Link
+                            href={`/dashboard/students/${student.id}`}
+                            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            {student.last_name}, {student.first_name}
+                          </Link>
+                          {student.preferred_name && ` (${student.preferred_name})`}
+                        </span>
+                      </div>
                     </td>
                     <td className="px-4 py-3">{student.student_id}</td>
                     <td className="px-4 py-3">{student.school_name ?? "—"}</td>

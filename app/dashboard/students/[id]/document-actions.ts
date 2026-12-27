@@ -2,18 +2,12 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { query } from "../../../lib/db";
 import { createUpload, deleteFile, getUploadedFile } from "../../../lib/documents";
-import { getUser } from "../../../lib/session";
+import { requireUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
 
 // Actions can be called directly, so each one checks the session itself.
-async function requireUser() {
-  const user = await getUser();
-  if (!user) redirect("/");
-  return user;
-}
 
 /** Step 1: returns a short-lived form the browser uses to upload to S3. */
 export async function startUpload(studentId: string, contentType: string) {

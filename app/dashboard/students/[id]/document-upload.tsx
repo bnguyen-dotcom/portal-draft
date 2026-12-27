@@ -2,19 +2,11 @@
 
 import { useState, type ChangeEvent } from "react";
 import { finishUpload, startUpload } from "./document-actions";
+import { postToStorage } from "./post-to-storage";
 
 async function uploadFile(studentId: string, file: File) {
   const upload = await startUpload(studentId, file.type);
-  if (!upload) return false;
-
-  const body = new FormData();
-  for (const [name, value] of Object.entries(upload.fields)) {
-    body.append(name, value);
-  }
-  body.append("file", file); // S3 ignores any field after the file.
-  const response = await fetch(upload.url, { method: "POST", body });
-  if (!response.ok) return false;
-
+  if (!upload || !(await postToStorage(upload, file))) return false;
   return finishUpload(studentId, upload.documentId, file.name);
 }
 

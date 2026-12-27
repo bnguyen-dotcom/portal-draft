@@ -2,7 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { query } from "../../../lib/db";
+import { getPhotoUrls } from "../../../lib/photos";
 import { isUuid } from "../../../lib/uuid";
+import StudentPhoto from "../../student-photo";
+import PhotoControls from "./photo-controls";
 import StudentDocuments from "./student-documents";
 
 type Student = Record<
@@ -120,6 +123,7 @@ export default async function StudentRecord({ id }: { id: string }) {
 
   const { student, enrollments, guardians } = record;
   if (!student) notFound();
+  const photoUrl = (await getPhotoUrls([id])).get(id);
 
   const cityLine = [
     student.city,
@@ -139,14 +143,25 @@ export default async function StudentRecord({ id }: { id: string }) {
       >
         Edit
       </Link>
-      <h1 className="text-3xl font-semibold tracking-tight break-words">
-        {[student.first_name, student.middle_name, student.last_name]
-          .filter(Boolean)
-          .join(" ")}
-      </h1>
-      <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-        Student ID {student.student_id} · {student.status}
-      </p>
+      <div className="flex flex-wrap items-center gap-5">
+        <StudentPhoto
+          url={photoUrl}
+          firstName={student.first_name}
+          lastName={student.last_name}
+          size="large"
+        />
+        <div className="min-w-0">
+          <h1 className="text-3xl font-semibold tracking-tight break-words">
+            {[student.first_name, student.middle_name, student.last_name]
+              .filter(Boolean)
+              .join(" ")}
+          </h1>
+          <p className="mt-2 text-zinc-600 dark:text-zinc-400">
+            Student ID {student.student_id} · {student.status}
+          </p>
+          <PhotoControls studentId={id} hasPhoto={photoUrl !== undefined} />
+        </div>
+      </div>
 
       <Card title="Student">
         <Details

@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 
 export const SESSION_COOKIE = "access_token";
@@ -26,4 +27,11 @@ export async function getUser() {
   } catch {
     return null;
   }
+}
+
+/** Returns the signed-in user, or sends the visitor to the sign-in page. */
+export async function requireUser() {
+  const user = await getUser();
+  if (!user) redirect("/");
+  return user;
 }

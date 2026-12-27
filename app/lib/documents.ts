@@ -13,7 +13,7 @@ const LINK_SECONDS = 60;
 let client: S3Client | undefined;
 
 // Amplify sets both variables when the S3 bucket is connected to the app.
-function getStorage() {
+export function getStorage() {
   const Bucket = process.env.BUCKET_NAME;
   if (!Bucket) throw new Error("BUCKET_NAME is not set");
   client ??= new S3Client({ region: process.env.BUCKET_REGION });
