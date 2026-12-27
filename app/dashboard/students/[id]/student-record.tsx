@@ -7,6 +7,7 @@ import { isUuid } from "../../../lib/uuid";
 import StudentPhoto from "../../student-photo";
 import Card from "./card";
 import PhotoControls from "./photo-controls";
+import StudentAttendance from "./student-attendance";
 import StudentClasses from "./student-classes";
 import StudentDocuments from "./student-documents";
 
@@ -179,6 +180,12 @@ export default async function StudentRecord({ id }: { id: string }) {
       >
         <StudentClasses studentId={id} />
       </Suspense>
+
+      <Card title="Attendance">
+        <Suspense fallback={<p>Loading attendance…</p>}>
+          <StudentAttendance studentId={id} />
+        </Suspense>
+      </Card>
 
       <Card title="Documents">
         <Suspense fallback={<p>Loading documents…</p>}>

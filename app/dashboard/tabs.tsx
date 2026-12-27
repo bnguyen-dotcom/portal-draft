@@ -20,6 +20,11 @@ const tabs = [
     href: "/dashboard/schools",
     sections: ["/dashboard/schools", "/dashboard/add/schools"],
   },
+  {
+    label: "Attendance",
+    href: "/dashboard/attendance",
+    sections: ["/dashboard/attendance"],
+  },
 ];
 
 /** The tab bar without a highlighted tab, shown until the URL is known. */
