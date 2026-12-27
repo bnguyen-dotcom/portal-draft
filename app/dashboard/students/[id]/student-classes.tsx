@@ -1,0 +1,234 @@
+import type { ReactNode } from "react";
+import { query } from "../../../lib/db";
+import Card from "./card";
+import { formatGrade, summarizeCredits, type GradedClass } from "./grades";
+
+type StudentClass = GradedClass & {
+  class_id: string;
+  school_year: string;
+  course_name: string;
+  period: number | null;
+  room: string | null;
+  teacher: string;
+  fall_grade: number | null;
+  spring_grade: number | null;
+};
+
+type Year = {
+  school_year: string;
+  grade_level: string;
+  school_name: string;
+  is_current: boolean;
+};
+
+async function loadClasses(studentId: string) {
+  const [years, classes] = await Promise.all([
+    query<Year>(
+      `SELECT e.school_year, e.grade_level, sc.school_name,
+         e.exit_date IS NULL AS is_current
+       FROM public.enrollments e JOIN public.schools sc USING (school_id)
+       WHERE e.student_uuid = $1
+       ORDER BY e.entry_date DESC, e.enrollment_id`,
+      [studentId],
+    ),
+    query<StudentClass>(
+      `SELECT c.class_id, c.school_year, c.course_name, c.period, c.room,
+         c.grading_scale, c.credits, t.first_name || ' ' || t.last_name AS teacher,
+         g.fall_grade, g.spring_grade, g.final_grade
+       FROM public.student_classes g
+       JOIN public.classes c USING (class_id)
+       JOIN public.teachers t USING (teacher_id)
+       WHERE g.student_uuid = $1
+       ORDER BY c.period, c.class_id`,
+      [studentId],
+    ),
+  ]);
+  return { years: years.rows, classes: classes.rows };
+}
+
+const formatLevel = (level: string) =>
+  level === "K" ? "Kindergarten" : `Grade ${level}`;
+
+function Table({ headings, rows }: { headings: string[]; rows: ReactNode[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="border-b border-zinc-200 dark:border-zinc-800">
+          <tr>
+            {headings.map((heading) => (
+              <th
+                key={heading}
+                scope="col"
+                className="py-2 pr-4 font-semibold whitespace-nowrap"
+              >
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+          {rows.map((cells, row) => (
+            <tr key={row}>
+              {cells.map((cell, column) => (
+                <td key={column} className="py-2 pr-4 whitespace-nowrap">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Schedule({ classes }: { classes: StudentClass[] }) {
+  // Elementary classes have no periods: one teacher and room for every subject.
+  if (classes.every((item) => item.period === null)) {
+    const [{ teacher, room }] = classes;
+    return (
+      <>
+        <p className="mb-3">
+          <span className="font-medium">{teacher}</span>
+          {room && ` · Room ${room}`} · All day
+        </p>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Subjects: {classes.map((item) => item.course_name).join(", ")}
+        </p>
+      </>
+    );
+  }
+  return (
+    <Table
+      headings={["Period", "Class", "Teacher", "Room"]}
+      rows={classes.map((item) => [
+        item.period ?? "—",
+        item.course_name,
+        item.teacher,
+        item.room ?? "—",
+      ])}
+    />
+  );
+}
+
+function Credits({ label, classes }: { label: string; classes: GradedClass[] }) {
+  const summary = summarizeCredits(classes);
+  if (!summary) return null;
+  return (
+    <p className="mb-3 text-sm">
+      {label}: <span className="font-semibold">{summary.gpa} GPA</span> ·{" "}
+      {summary.credits} credits earned
+    </p>
+  );
+}
+
+/**
+ * A student's schedule, grades and past years. Check the session before
+ * rendering it.
+ */
+export default async function StudentClasses({
+  studentId,
+}: {
+  studentId: string;
+}) {
+  const data = await loadClasses(studentId).catch((error: Error) => {
+    console.error("Loading classes failed:", error.message);
+    return null;
+  });
+  if (!data) {
+    return (
+      <Card title="Classes and grades">
+        <p role="alert" className="text-red-600 dark:text-red-400">
+          Couldn&apos;t load classes and grades. Please try again later.
+        </p>
+      </Card>
+    );
+  }
+
+  const { years, classes } = data;
+  const current = years.find((year) => year.is_current);
+  const currentClasses = classes.filter(
+    (item) => item.school_year === current?.school_year,
+  );
+  const pastYears = years.filter(
+    (year) => year.school_year !== current?.school_year,
+  );
+
+  return (
+    <>
+      <Card title="Class schedule">
+        {current && (
+          <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+            {current.school_year} · {formatLevel(current.grade_level)} ·{" "}
+            {current.school_name}
+          </p>
+        )}
+        {currentClasses.length > 0 ? (
+          <Schedule classes={currentClasses} />
+        ) : (
+          <p>{current ? "No classes yet." : "Not currently enrolled."}</p>
+        )}
+      </Card>
+
+      <Card title="Grades">
+        <Credits label="High school so far" classes={classes} />
+        {currentClasses.length > 0 ? (
+          <Table
+            headings={["Class", "Fall", "Spring", "Final"]}
+            rows={currentClasses.map((item) => [
+              item.course_name,
+              formatGrade(item.fall_grade, item.grading_scale),
+              formatGrade(item.spring_grade, item.grading_scale),
+              formatGrade(item.final_grade, item.grading_scale),
+            ])}
+          />
+        ) : (
+          <p>No grades for this school year.</p>
+        )}
+      </Card>
+
+      <Card title="History">
+        {pastYears.length === 0 && <p>No earlier school years.</p>}
+        <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+          {pastYears.map((year) => {
+            const yearClasses = classes.filter(
+              (item) => item.school_year === year.school_year,
+            );
+            return (
+              <details
+                key={`${year.school_year} ${year.school_name}`}
+                className="py-3"
+              >
+                <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-blue-600">
+                  <span className="font-medium">
+                    {formatLevel(year.grade_level)}
+                  </span>{" "}
+                  <span className="text-sm text-zinc-600 dark:text-zinc-400">
+                    {year.school_year} · {year.school_name}
+                  </span>
+                </summary>
+                <div className="mt-3">
+                  <Credits label="This year" classes={yearClasses} />
+                  {yearClasses.length > 0 ? (
+                    <Table
+                      headings={["Class", "Teacher", "Fall", "Spring", "Final"]}
+                      rows={yearClasses.map((item) => [
+                        item.course_name,
+                        item.teacher,
+                        formatGrade(item.fall_grade, item.grading_scale),
+                        formatGrade(item.spring_grade, item.grading_scale),
+                        formatGrade(item.final_grade, item.grading_scale),
+                      ])}
+                    />
+                  ) : (
+                    <p className="text-sm">No grades recorded.</p>
+                  )}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      </Card>
+    </>
+  );
+}

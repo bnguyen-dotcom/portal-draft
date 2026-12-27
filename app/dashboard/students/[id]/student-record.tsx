@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { query } from "../../../lib/db";
 import { getPhotoUrls } from "../../../lib/photos";
 import { isUuid } from "../../../lib/uuid";
 import StudentPhoto from "../../student-photo";
+import Card from "./card";
 import PhotoControls from "./photo-controls";
+import StudentClasses from "./student-classes";
 import StudentDocuments from "./student-documents";
 
 type Student = Record<
@@ -94,15 +96,6 @@ function Details({ items }: { items: [string, string | null][] }) {
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
-      <h2 className="mb-4 text-lg font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
 
 /** Shows one student's full record. Check the session before rendering it. */
@@ -177,6 +170,16 @@ export default async function StudentRecord({ id }: { id: string }) {
         />
       </Card>
 
+      <Suspense
+        fallback={
+          <Card title="Classes and grades">
+            <p>Loading classes…</p>
+          </Card>
+        }
+      >
+        <StudentClasses studentId={id} />
+      </Suspense>
+
       <Card title="Documents">
         <Suspense fallback={<p>Loading documents…</p>}>
           <StudentDocuments studentId={id} />
@@ -185,21 +188,45 @@ export default async function StudentRecord({ id }: { id: string }) {
 
       <Card title="Enrollments">
         {enrollments.length === 0 && <p>No enrollments yet.</p>}
-        <div className="flex flex-col gap-6">
-          {enrollments.map((enrollment) => (
-            <Details
-              key={enrollment.enrollment_id}
-              items={[
-                ["School", enrollment.school_name],
-                ["School year", enrollment.school_year],
-                ["Grade", enrollment.grade_level],
-                ["Entry date", enrollment.entry_date],
-                ["Exit date", enrollment.exit_date],
-                ["Exit reason", enrollment.exit_reason],
-              ]}
-            />
-          ))}
-        </div>
+        {enrollments.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-zinc-200 dark:border-zinc-800">
+                <tr>
+                  {["Year", "Grade", "School", "Entered", "Left", "Reason"].map(
+                    (heading) => (
+                      <th
+                        key={heading}
+                        scope="col"
+                        className="py-2 pr-4 font-semibold"
+                      >
+                        {heading}
+                      </th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+                {enrollments.map((enrollment) => (
+                  <tr key={enrollment.enrollment_id}>
+                    {[
+                      enrollment.school_year,
+                      enrollment.grade_level,
+                      enrollment.school_name,
+                      enrollment.entry_date,
+                      enrollment.exit_date,
+                      enrollment.exit_reason,
+                    ].map((value, index) => (
+                      <td key={index} className="py-2 pr-4 whitespace-nowrap">
+                        {value ?? "—"}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
 
       <Card title="Guardians">
