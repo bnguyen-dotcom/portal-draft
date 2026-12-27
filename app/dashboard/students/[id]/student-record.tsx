@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { getPool } from "../../../lib/db";
+import { query } from "../../../lib/db";
 import { isUuid } from "../../../lib/uuid";
 
 type Student = Record<
@@ -51,21 +51,20 @@ type Guardian = {
 };
 
 async function loadRecord(id: string) {
-  const pool = getPool();
   const [students, enrollments, guardians] = await Promise.all([
-    pool.query<Student>(
+    query<Student>(
       `SELECT s.*, d.district_name
        FROM public.students s JOIN public.districts d USING (district_id)
        WHERE s.id = $1`,
       [id],
     ),
-    pool.query<Enrollment>(
+    query<Enrollment>(
       `SELECT e.*, sc.school_name
        FROM public.enrollments e JOIN public.schools sc USING (school_id)
        WHERE e.student_uuid = $1 ORDER BY e.entry_date DESC`,
       [id],
     ),
-    pool.query<Guardian>(
+    query<Guardian>(
       `SELECT * FROM public.guardians WHERE student_uuid = $1
        ORDER BY is_primary DESC, last_name, first_name`,
       [id],

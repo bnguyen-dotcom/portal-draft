@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { getPool } from "../../../../lib/db";
+import { query } from "../../../../lib/db";
 import { getUser } from "../../../../lib/session";
 import { isUuid } from "../../../../lib/uuid";
 import { updateStudent } from "../../../actions";
@@ -31,8 +31,7 @@ async function EditStudent({
   if (!isUuid(id)) notFound();
 
   // updated_at is read as text because a JavaScript Date would round it.
-  const result = await getPool()
-    .query<Record<string, string | null> & { version: string }>(
+  const result = await query<Record<string, string | null> & { version: string }>(
       `SELECT *, updated_at::text AS version
        FROM public.students WHERE id = $1`,
       [id],

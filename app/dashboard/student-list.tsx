@@ -1,6 +1,6 @@
 import Form from "next/form";
 import Link from "next/link";
-import { getPool } from "../lib/db";
+import { query } from "../lib/db";
 
 const PAGE_SIZE = 25;
 
@@ -26,8 +26,7 @@ async function loadStudents(search: string, requestedPage: number) {
   const where = `concat_ws(' ', s.first_name, s.middle_name, s.last_name,
     s.preferred_name, s.student_id, s.local_id) ILIKE ALL ($1::text[])`;
 
-  const pool = getPool();
-  const count = await pool.query<{ total: number }>(
+  const count = await query<{ total: number }>(
     `SELECT count(*)::int AS total FROM public.students s WHERE ${where}`,
     [patterns],
   );
@@ -35,7 +34,7 @@ async function loadStudents(search: string, requestedPage: number) {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(requestedPage, pageCount);
 
-  const { rows } = await pool.query<StudentRow>(
+  const { rows } = await query<StudentRow>(
     `SELECT s.id, s.student_id, s.first_name, s.last_name, s.preferred_name,
        s.status, e.school_name, e.grade_level
      FROM (

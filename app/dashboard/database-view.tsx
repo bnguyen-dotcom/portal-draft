@@ -1,13 +1,12 @@
 import Link from "next/link";
 import pg from "pg";
-import { getPool } from "../lib/db";
+import { query } from "../lib/db";
 
 const ROW_LIMIT = 50;
 
 /** Lists the tables in the "public" schema and loads rows from one of them. */
 async function loadTable(requested: string | undefined) {
-  const pool = getPool();
-  const { rows } = await pool.query<{
+  const { rows } = await query<{
     table_name: string;
     has_created_at: boolean;
   }>(
@@ -29,7 +28,7 @@ async function loadTable(requested: string | undefined) {
   const newestFirst = rows.find((row) => row.table_name === selected)
     ?.has_created_at;
   const orderBy = newestFirst ? "ORDER BY created_at DESC" : "";
-  const result = await pool.query<Record<string, unknown>>(
+  const result = await query<Record<string, unknown>>(
     `SELECT * FROM public.${pg.escapeIdentifier(selected)} ${orderBy} LIMIT ${ROW_LIMIT + 1}`,
   );
   return { tables, selected, result };

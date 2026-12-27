@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import pg from "pg";
-import { getPool } from "../lib/db";
+import { query } from "../lib/db";
 import { getUser } from "../lib/session";
 import { forms, studentEditFields } from "./forms";
 import { parseForm } from "./parse-form";
@@ -66,10 +66,9 @@ export async function addRecord(
     params.push(user.username);
   }
 
-  const pool = getPool();
   if (form.belongsToStudent) {
     try {
-      const { rows } = await pool.query<{ id: string; district_id: string }>(
+      const { rows } = await query<{ id: string; district_id: string }>(
         "SELECT id, district_id FROM public.students WHERE student_id = $1 LIMIT 2",
         [values.student_id],
       );
@@ -90,7 +89,7 @@ export async function addRecord(
   const placeholders = params.map((_, index) => `$${index + 1}`);
   const columnList = columns.map((name) => pg.escapeIdentifier(name)).join(", ");
   try {
-    await pool.query(
+    await query(
       `INSERT INTO public.${pg.escapeIdentifier(table)} (${columnList})
        VALUES (${placeholders.join(", ")})`,
       params,
@@ -133,7 +132,7 @@ export async function updateStudent(
     .map(([name], index) => `${pg.escapeIdentifier(name)} = $${index + 3}`)
     .join(", ");
   try {
-    const { rows } = await getPool().query(
+    const { rows } = await query(
       `UPDATE public.students SET ${assignments}
        WHERE id = $1 AND updated_at = $2::timestamptz RETURNING id`,
       [id, version, ...changes.map(([, value]) => value)],

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { getPool } from "../../../lib/db";
+import { query } from "../../../lib/db";
 import { getUser } from "../../../lib/session";
 import { addRecord } from "../../actions";
 import { forms, type Field } from "../../forms";
@@ -31,7 +31,7 @@ async function loadOptions(fields: Field[]) {
         label: value,
       }));
     } else if (field.source) {
-      const { rows } = await getPool().query<Option>(
+      const { rows } = await query<Option>(
         optionQueries[field.source],
       );
       options[field.name] = rows;

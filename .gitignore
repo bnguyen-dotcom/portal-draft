@@ -42,3 +42,7 @@ next-env.d.ts
 
 # public AWS certificate, needed to connect to RDS
 !global-bundle.pem
+/.amplify/
+
+.secrets/
+/amplify.local.json
