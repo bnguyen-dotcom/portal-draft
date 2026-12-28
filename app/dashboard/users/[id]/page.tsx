@@ -12,6 +12,7 @@ import {
   loadPlaces,
 } from "../data";
 import PersonForm from "./person-form";
+import ResetTwoStep from "./reset-two-step";
 
 export const metadata: Metadata = {
   title: "User | Portal",
@@ -72,7 +73,14 @@ async function Person({
           change your access.
         </p>
       ) : (
-        <PersonForm person={person} settings={settings} {...places} />
+        <>
+          <PersonForm person={person} settings={settings} {...places} />
+          <ResetTwoStep
+            id={id}
+            name={person.full_name ?? person.username}
+            isSetUp={person.has_two_step}
+          />
+        </>
       )}
     </>
   );

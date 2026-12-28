@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   AdminCreateUserCommand,
+  AdminSetUserMFAPreferenceCommand,
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { logAccess } from "../../lib/access";
@@ -16,7 +17,7 @@ import {
   permissionNames,
   type Settings,
 } from "../../lib/permissions";
-import { getUser } from "../../lib/session";
+import { forgetTwoStep, getUser } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
 import { type FamilyChoice, loadFamilyChoices } from "./data";
 
@@ -321,6 +322,42 @@ export async function invitePerson(
   revalidatePath("/dashboard/users");
   return {
     message: `Invited. We emailed ${email} a temporary password.`,
+    isError: false,
+  };
+}
+
+/** Unlinks someone's authenticator app and ends the sessions that used it. */
+export async function resetTwoStep(id: string): Promise<SaveState> {
+  const admin = await requireAdmin();
+  if (id === admin.id) return failed("Ask another admin to reset yours.");
+  try {
+    const { rows } = await query<{ username: string }>(
+      "SELECT username FROM public.portal_users WHERE user_id = $1",
+      [id],
+    );
+    if (rows.length === 0) return failed("That person doesn't exist.");
+    const [{ username }] = rows;
+    await cognito.send(
+      new AdminSetUserMFAPreferenceCommand({
+        UserPoolId: process.env.COGNITO_USER_POOL_ID,
+        Username: username,
+        SoftwareTokenMfaSettings: { Enabled: false, PreferredMfa: false },
+      }),
+    );
+    await forgetTwoStep(id);
+    await logAccess(admin, "Reset two-step sign-in", { detail: username });
+  } catch (error) {
+    const { name } = error as Error;
+    console.error("Resetting two-step sign-in failed:", name);
+    return failed(
+      name === "AccessDeniedException"
+        ? "This site doesn't have AWS permission to do that yet."
+        : "Couldn't reset it. Please try again.",
+    );
+  }
+  revalidatePath("/dashboard/users");
+  return {
+    message: "Reset. Ask them to sign in and link their new phone now.",
     isError: false,
   };
 }
