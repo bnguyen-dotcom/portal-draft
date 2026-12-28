@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { needsTwoStep } from "../../../lib/permissions";
 import { requireUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
 import { NoAccess } from "../../allowed";
@@ -60,6 +61,10 @@ async function Person({
       </h2>
       <p className="mt-1 mb-6 text-sm text-zinc-600 dark:text-zinc-400">
         Signs in as {person.username}
+        {needsTwoStep(person.group_name) &&
+          (person.has_two_step
+            ? " · Two-step sign-in is set up"
+            : " · Will set up two-step sign-in next time they sign in")}
       </p>
       {id === user.id ? (
         <p>

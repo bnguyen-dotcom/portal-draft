@@ -27,6 +27,10 @@ const families: Group[] = ["student", "parent"];
 export const isFamily = (group: Group | null) =>
   group !== null && families.includes(group);
 
+/** These groups see whole schools or districts, so they also need a code. */
+export const needsTwoStep = (group: Group | null) =>
+  group === "admin" || group === "district";
+
 type Details = {
   label: string;
   hint: string;

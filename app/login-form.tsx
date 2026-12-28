@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import { login, type LoginState } from "./actions";
 import FirstPasswordForm from "./first-password-form";
 import { FormError, inputClass, SubmitButton } from "./form-fields";
+import { CodeForm, SetupForm } from "./two-step-forms";
 
 export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
@@ -16,6 +17,8 @@ export default function LoginForm() {
   if (state.firstSignIn) {
     return <FirstPasswordForm account={state.firstSignIn} />;
   }
+  if (state.challenge) return <CodeForm challenge={state.challenge} />;
+  if (state.setup) return <SetupForm setup={state.setup} />;
 
   return (
     <form action={formAction} className="flex flex-col gap-5">

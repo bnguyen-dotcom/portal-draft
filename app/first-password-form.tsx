@@ -8,6 +8,7 @@ import {
   SubmitButton,
   TextField,
 } from "./form-fields";
+import { SetupForm } from "./two-step-forms";
 
 const attributeFields: Record<
   string,
@@ -27,10 +28,11 @@ export default function FirstPasswordForm({
 }: {
   account: NonNullable<LoginState["firstSignIn"]>;
 }) {
-  const [error, action, isPending] = useActionState(
+  const [{ error, setup }, action, isPending] = useActionState(
     setFirstPassword.bind(null, account),
-    "",
+    { error: "" },
   );
+  if (setup) return <SetupForm setup={setup} />;
   return (
     <form action={action} className="flex flex-col gap-5">
       <p className="text-sm">

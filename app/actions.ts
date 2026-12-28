@@ -3,22 +3,41 @@
 import { createHmac } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import QRCode from "qrcode";
 import {
+  AssociateSoftwareTokenCommand,
   type AuthenticationResultType,
   CognitoIdentityProviderClient,
   ConfirmForgotPasswordCommand,
   ForgotPasswordCommand,
   InitiateAuthCommand,
   RespondToAuthChallengeCommand,
+  SetUserMFAPreferenceCommand,
+  VerifySoftwareTokenCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { logAccess } from "./lib/access";
-import { loadUser, SESSION_COOKIE } from "./lib/session";
+import {
+  forgetTwoStep,
+  loadUser,
+  recordTwoStep,
+  SESSION_COOKIE,
+} from "./lib/session";
+
+/** Holds the session until an authenticator app is set up. */
+const SETUP_COOKIE = "two_step_setup";
+
+/** What an authenticator app needs, as a picture, a link and text. */
+export type TwoStepSetup = { qr: string; uri: string; secret: string };
 
 export type LoginState = {
   error: string;
   username: string;
   /** Set when someone with a temporary password must choose their own. */
   firstSignIn?: { username: string; session: string; missing: string[] };
+  /** Set when they must enter a code from their authenticator app. */
+  challenge?: { username: string; session: string };
+  /** Set when they must link an authenticator app first. */
+  setup?: TwoStepSetup;
 };
 
 const cognito = new CognitoIdentityProviderClient({
@@ -37,21 +56,58 @@ function secretHash(username: string) {
 const PASSWORD_RULES =
   "Use at least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.";
 
-/** Saves the session cookie. Returns a message if they can't sign in. */
-async function startSession(result: AuthenticationResultType | undefined) {
-  const token = result?.AccessToken;
-  if (!token) return "Your account needs an extra step before you can sign in.";
-  const user = await loadUser(token);
-  if (!user) return "Your access has been turned off. Ask your portal admin.";
-
-  await logAccess(user, "Signed in");
-  (await cookies()).set(SESSION_COOKIE, token, {
+async function setCookie(name: string, token: string, maxAge?: number) {
+  (await cookies()).set(name, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: result.ExpiresIn,
+    maxAge,
   });
+}
+
+const ACCESS_OFF = "Your access has been turned off. Ask your portal admin.";
+
+/**
+ * Saves the session cookie, or starts setting up an authenticator app if the
+ * person needs one. Returns null once they're signed in.
+ */
+async function startSession(
+  result: AuthenticationResultType | undefined,
+  enteredCode = false,
+): Promise<{ error: string; setup?: TwoStepSetup } | null> {
+  const token = result?.AccessToken;
+  if (!token) {
+    return {
+      error: "Your account needs an extra step before you can sign in.",
+    };
+  }
+  if (enteredCode) await recordTwoStep(token);
+  let user = await loadUser(token);
+  if (user && !enteredCode) {
+    // Cognito always asks for a code once an app is set up. It didn't, so
+    // whatever was recorded before is out of date.
+    await forgetTwoStep(user.id);
+    user = await loadUser(token);
+  }
+  if (!user) return { error: ACCESS_OFF };
+
+  if (user.lacksTwoStep) {
+    const { SecretCode: secret } = await cognito.send(
+      new AssociateSoftwareTokenCommand({ AccessToken: token }),
+    );
+    if (!secret) throw new Error("Cognito didn't return a key");
+    const label = encodeURIComponent(`Portal:${user.username}`);
+    const uri = `otpauth://totp/${label}?secret=${secret}&issuer=Portal`;
+    await setCookie(SETUP_COOKIE, token, 15 * 60);
+    return {
+      error: "",
+      setup: { uri, secret, qr: await QRCode.toDataURL(uri, { width: 400 }) },
+    };
+  }
+
+  await logAccess(user, "Signed in");
+  await setCookie(SESSION_COOKIE, token, result.ExpiresIn);
   return null;
 }
 
@@ -104,11 +160,21 @@ export async function login(
         },
       };
     }
+    if (ChallengeName === "SOFTWARE_TOKEN_MFA" && Session) {
+      return {
+        error: "",
+        username,
+        challenge: {
+          username: ChallengeParameters?.USER_ID_FOR_SRP ?? username,
+          session: Session,
+        },
+      };
+    }
     if (ChallengeName) {
       console.error("Unsupported Cognito challenge:", ChallengeName);
     }
-    const problem = await startSession(AuthenticationResult);
-    if (problem) return fail(problem);
+    const next = await startSession(AuthenticationResult);
+    if (next) return { ...next, username };
   } catch (error) {
     const { name, message } = error as Error;
     // Cognito also uses NotAuthorizedException for a bad client secret.
@@ -126,14 +192,102 @@ export async function login(
   redirect("/dashboard");
 }
 
-/** Replaces a temporary password, then signs the person in. */
-export async function setFirstPassword(
-  { username, session, missing }: NonNullable<LoginState["firstSignIn"]>,
+const readCode = (formData: FormData) =>
+  String(formData.get("code") ?? "").replace(/\s/g, "");
+const WRONG_CODE =
+  "That code isn't right. Wait for your app to show a new one, then try again.";
+const TOO_LONG = "That took too long. Reload the page and sign in again.";
+
+/** Checks the code from someone's authenticator app, then signs them in. */
+export async function enterCode(
+  { username, session }: NonNullable<LoginState["challenge"]>,
   _previousError: string,
   formData: FormData,
 ): Promise<string> {
+  const code = readCode(formData);
+  if (!/^\d{6}$/.test(code)) return "Enter the 6 digits from your app.";
+  const hash = secretHash(username);
+  try {
+    const { AuthenticationResult } = await cognito.send(
+      new RespondToAuthChallengeCommand({
+        ChallengeName: "SOFTWARE_TOKEN_MFA",
+        ClientId: process.env.COGNITO_CLIENT_ID,
+        Session: session,
+        ChallengeResponses: {
+          USERNAME: username,
+          SOFTWARE_TOKEN_MFA_CODE: code,
+          ...(hash && { SECRET_HASH: hash }),
+        },
+      }),
+    );
+    const next = await startSession(AuthenticationResult, true);
+    if (next) return next.error || TOO_LONG;
+  } catch (error) {
+    const { name } = error as Error;
+    console.error("Checking a sign-in code failed:", name);
+    if (name === "CodeMismatchException" || name === "ExpiredCodeException") {
+      return WRONG_CODE;
+    }
+    if (name === "NotAuthorizedException") return TOO_LONG;
+    return "Something went wrong. Please try again.";
+  }
+  redirect("/dashboard");
+}
+
+/** Links the authenticator app that startSession offered, then signs in. */
+export async function finishSetup(
+  _previousError: string,
+  formData: FormData,
+): Promise<string> {
+  const code = readCode(formData);
+  if (!/^\d{6}$/.test(code)) return "Enter the 6 digits from your app.";
+  const jar = await cookies();
+  const token = jar.get(SETUP_COOKIE)?.value;
+  try {
+    const user = token && (await loadUser(token));
+    if (!user) return TOO_LONG;
+    const { Status } = await cognito.send(
+      new VerifySoftwareTokenCommand({ AccessToken: token, UserCode: code }),
+    );
+    if (Status !== "SUCCESS") return WRONG_CODE;
+    await cognito.send(
+      new SetUserMFAPreferenceCommand({
+        AccessToken: token,
+        SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
+      }),
+    );
+    await recordTwoStep(token);
+    await logAccess(user, "Set up two-step sign-in");
+    await logAccess(user, "Signed in");
+    // The token's own expiry still applies, so the cookie can outlast it.
+    await setCookie(SESSION_COOKIE, token, 60 * 60);
+    jar.delete(SETUP_COOKIE);
+  } catch (error) {
+    const { name } = error as Error;
+    console.error("Setting up two-step sign-in failed:", name);
+    if (
+      name === "EnableSoftwareTokenMFAException" ||
+      name === "CodeMismatchException"
+    ) {
+      return WRONG_CODE;
+    }
+    if (name === "NotAuthorizedException") return TOO_LONG;
+    return "Something went wrong. Please try again.";
+  }
+  redirect("/dashboard");
+}
+
+/** Replaces a temporary password, then signs the person in. */
+export async function setFirstPassword(
+  { username, session, missing }: NonNullable<LoginState["firstSignIn"]>,
+  _previous: { error: string; setup?: TwoStepSetup },
+  formData: FormData,
+): Promise<{ error: string; setup?: TwoStepSetup }> {
+  const fail = (error: string) => ({ error });
   const password = String(formData.get("password") ?? "");
-  if (password !== formData.get("confirm")) return "The passwords don't match.";
+  if (password !== formData.get("confirm")) {
+    return fail("The passwords don't match.");
+  }
 
   const hash = secretHash(username);
   try {
@@ -155,19 +309,23 @@ export async function setFirstPassword(
         },
       }),
     );
-    const problem = await startSession(AuthenticationResult);
-    if (problem) return problem;
+    const next = await startSession(AuthenticationResult);
+    if (next) return next;
   } catch (error) {
     const { name } = error as Error;
     console.error("Setting a first password failed:", name);
-    if (name === "InvalidPasswordException") return PASSWORD_RULES;
+    if (name === "InvalidPasswordException") return fail(PASSWORD_RULES);
     if (name === "InvalidParameterException") {
-      return "Check each answer. A phone number needs its country code, like +15555550123.";
+      return fail(
+        "Check each answer. A phone number needs its country code, like +15555550123.",
+      );
     }
     if (name === "NotAuthorizedException") {
-      return "That took too long. Reload the page and sign in again with your temporary password.";
+      return fail(
+        "That took too long. Reload the page and sign in again with your temporary password.",
+      );
     }
-    return "Something went wrong. Please try again.";
+    return fail("Something went wrong. Please try again.");
   }
   redirect("/dashboard");
 }
@@ -246,6 +404,8 @@ export async function resetPassword(
 }
 
 export async function logout() {
-  (await cookies()).delete(SESSION_COOKIE);
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+  jar.delete(SETUP_COOKIE);
   redirect("/");
 }

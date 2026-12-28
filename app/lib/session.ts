@@ -7,6 +7,7 @@ import { query } from "./db";
 import {
   type Group,
   isGroup,
+  needsTwoStep,
   type Permission,
   permissionsFor,
   type Settings,
@@ -27,6 +28,8 @@ export type User = {
   group: Group | null;
   permissions: ReadonlySet<Permission>;
   scope: Scope;
+  /** They must use an authenticator app, and this session didn't. */
+  lacksTwoStep: boolean;
 };
 
 export const can = (user: User, permission: Permission) =>
@@ -42,6 +45,15 @@ function createVerifier() {
 
 // Created on first use and then reused, so Cognito's public keys stay cached.
 let verifier: ReturnType<typeof createVerifier> | undefined;
+
+async function verify(token: string) {
+  try {
+    verifier ??= createVerifier();
+    return await verifier.verify(token);
+  } catch {
+    return null;
+  }
+}
 
 // Cognito's group names. They only decide someone's first group: after that,
 // the Users page does.
@@ -81,20 +93,17 @@ type UserRow = {
   overrides: Settings;
   updated_by: string | null;
   group_settings: Settings | null;
+  used_two_step: boolean;
 };
 
 /**
  * Checks a Cognito token and loads what its owner can do. Returns null if the
- * token isn't valid or an admin has turned off the person's access.
+ * token isn't valid or an admin has turned off the person's access. The caller
+ * must also check `lacksTwoStep`.
  */
 export async function loadUser(token: string): Promise<User | null> {
-  let claims;
-  try {
-    verifier ??= createVerifier();
-    claims = await verifier.verify(token);
-  } catch {
-    return null;
-  }
+  const claims = await verify(token);
+  if (!claims) return null;
 
   const { sub, username } = claims;
   const load = () =>
@@ -102,9 +111,13 @@ export async function loadUser(token: string): Promise<User | null> {
       `SELECT u.*, (
          SELECT jsonb_object_agg(permission, allowed)
          FROM public.group_permissions g WHERE g.group_name = u.group_name
-       ) AS group_settings
+       ) AS group_settings,
+       -- Once their app is set up, Cognito won't sign them in without a code.
+       -- Sessions from before that don't count, except the one that set it up.
+       coalesce(u.mfa_jti = $2 OR to_timestamp($3) > u.mfa_at, false)
+         AS used_two_step
        FROM public.portal_users u WHERE user_id = $1`,
-      [sub],
+      [sub, claims.jti, claims.auth_time],
     );
   let { rows } = await load();
   // Until an admin chooses a group here, use the one from Cognito. Someone who
@@ -133,7 +146,31 @@ export async function loadUser(token: string): Promise<User | null> {
     group,
     permissions: permissionsFor(group, row.group_settings ?? {}, row.overrides),
     scope: getScope(group, row),
+    lacksTwoStep: needsTwoStep(group) && !row.used_two_step,
   };
+}
+
+/** Records that Cognito has just accepted a code for this session. */
+export async function recordTwoStep(token: string) {
+  const claims = await verify(token);
+  if (!claims) return;
+  await query(
+    `INSERT INTO public.portal_users (user_id, username, mfa_at, mfa_jti)
+     VALUES ($1, $2, now(), $3)
+     ON CONFLICT (user_id) DO UPDATE
+     SET mfa_at = excluded.mfa_at, mfa_jti = excluded.mfa_jti
+     WHERE portal_users.mfa_at IS NULL`,
+    [claims.sub, claims.username, claims.jti],
+  );
+}
+
+/** Forgets someone's app, because Cognito let them in without a code. */
+export async function forgetTwoStep(userId: string) {
+  await query(
+    `UPDATE public.portal_users SET mfa_at = NULL, mfa_jti = NULL
+     WHERE user_id = $1`,
+    [userId],
+  );
 }
 
 /** Returns the signed-in user, or null if there is no valid session. */
@@ -144,7 +181,8 @@ export const getUser = cache(async () => {
   // person might click. This leaves the check, and everything after it, for
   // when they really open the page.
   await io();
-  return loadUser(token);
+  const user = await loadUser(token);
+  return user?.lacksTwoStep ? null : user;
 });
 
 /** Returns the signed-in user, or sends the visitor to the sign-in page. */
