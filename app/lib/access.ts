@@ -56,6 +56,23 @@ export function visibleSchools(user: User, id: string, params: unknown[]) {
     WHERE teacher_id = ANY ($${params.length}::uuid[]))`;
 }
 
+/**
+ * An SQL condition that's true for the classes this person may open. `table`
+ * is the name the query gives public.classes. Teachers get this year's only.
+ */
+export function visibleClasses(user: User, table: string, params: unknown[]) {
+  const { scope } = user;
+  if (scope.type === "all") return "TRUE";
+  if (scope.type === "family") return "FALSE";
+  if (scope.type === "schools") {
+    params.push(scope.schoolIds);
+    return `${table}.school_id = ANY ($${params.length}::text[])`;
+  }
+  params.push(scope.teacherIds);
+  return `(${table}.teacher_id = ANY ($${params.length}::uuid[])
+    AND ${table}.school_year = (SELECT max(school_year) FROM public.classes))`;
+}
+
 export async function canSeeStudent(user: User, studentId: string) {
   if (!can(user, "students") || !isUuid(studentId)) return false;
   const params: unknown[] = [studentId];

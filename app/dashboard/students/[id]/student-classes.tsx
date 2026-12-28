@@ -1,5 +1,8 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { visibleClasses } from "../../../lib/access";
 import { query } from "../../../lib/db";
+import type { User } from "../../../lib/session";
 import Card from "./card";
 import { formatGrade, summarizeCredits, type GradedClass } from "./grades";
 
@@ -12,6 +15,8 @@ type StudentClass = GradedClass & {
   teacher: string;
   fall_grade: number | null;
   spring_grade: number | null;
+  /** Whether this person can open the class's gradebook. */
+  can_open: boolean;
 };
 
 type Year = {
@@ -21,7 +26,9 @@ type Year = {
   is_current: boolean;
 };
 
-async function loadClasses(studentId: string) {
+async function loadClasses(studentId: string, user: User) {
+  const params: unknown[] = [studentId];
+  const canOpen = visibleClasses(user, "c", params);
   const [years, classes] = await Promise.all([
     query<Year>(
       `SELECT e.school_year, e.grade_level, sc.school_name,
@@ -34,13 +41,13 @@ async function loadClasses(studentId: string) {
     query<StudentClass>(
       `SELECT c.class_id, c.school_year, c.course_name, c.period, c.room,
          c.grading_scale, c.credits, t.first_name || ' ' || t.last_name AS teacher,
-         g.fall_grade, g.spring_grade, g.final_grade
+         g.fall_grade, g.spring_grade, g.final_grade, ${canOpen} AS can_open
        FROM public.student_classes g
        JOIN public.classes c USING (class_id)
        JOIN public.teachers t USING (teacher_id)
        WHERE g.student_uuid = $1
        ORDER BY c.period, c.class_id`,
-      [studentId],
+      params,
     ),
   ]);
   return { years: years.rows, classes: classes.rows };
@@ -128,10 +135,23 @@ function Credits({ label, classes }: { label: string; classes: GradedClass[] }) 
  */
 export default async function StudentClasses({
   studentId,
+  user,
 }: {
   studentId: string;
+  user: User;
 }) {
-  const data = await loadClasses(studentId).catch((error: Error) => {
+  const className = (item: StudentClass) =>
+    item.can_open ? (
+      <Link
+        href={`/dashboard/grades/${item.class_id}/students/${studentId}`}
+        className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+      >
+        {item.course_name}
+      </Link>
+    ) : (
+      item.course_name
+    );
+  const data = await loadClasses(studentId, user).catch((error: Error) => {
     console.error("Loading classes failed:", error.message);
     return null;
   });
@@ -176,7 +196,7 @@ export default async function StudentClasses({
           <Table
             headings={["Class", "Fall", "Spring", "Final"]}
             rows={currentClasses.map((item) => [
-              item.course_name,
+              className(item),
               formatGrade(item.fall_grade, item.grading_scale),
               formatGrade(item.spring_grade, item.grading_scale),
               formatGrade(item.final_grade, item.grading_scale),
@@ -213,7 +233,7 @@ export default async function StudentClasses({
                     <Table
                       headings={["Class", "Teacher", "Fall", "Spring", "Final"]}
                       rows={yearClasses.map((item) => [
-                        item.course_name,
+                        className(item),
                         item.teacher,
                         formatGrade(item.fall_grade, item.grading_scale),
                         formatGrade(item.spring_grade, item.grading_scale),

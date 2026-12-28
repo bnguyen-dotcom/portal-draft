@@ -120,6 +120,23 @@ export const permissions = {
     defaults: ["office", "teacher"],
     never: families,
   },
+  enter_grades: {
+    label: "Enter grades",
+    hint: "Assignments, scores and grades in their own classes, until the term closes",
+    changes: true,
+    needs: ["students", "grades"],
+    defaults: ["teacher"],
+    // It only covers classes someone teaches.
+    never: ["district", "office", ...families],
+  },
+  correct_grades: {
+    label: "Correct grades",
+    hint: "Change a fall, spring or final grade at any time, with a reason",
+    changes: true,
+    needs: ["students", "grades"],
+    defaults: ["office"],
+    never: ["teacher", ...families],
+  },
   edit_schools: {
     label: "Schools and state codes",
     hint: "Add schools and edit state codes",

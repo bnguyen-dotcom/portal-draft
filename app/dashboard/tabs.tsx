@@ -38,6 +38,12 @@ const tabs: Tab[] = [
     sections: ["/dashboard/attendance"],
   },
   {
+    label: "Grades",
+    href: "/dashboard/grades",
+    permission: "grades",
+    sections: ["/dashboard/grades"],
+  },
+  {
     label: "Users",
     href: "/dashboard/users",
     adminOnly: true,

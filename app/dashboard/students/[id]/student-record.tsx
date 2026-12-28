@@ -7,6 +7,7 @@ import { can, type User } from "../../../lib/session";
 import StudentPhoto from "../../student-photo";
 import Card from "./card";
 import PhotoControls from "./photo-controls";
+import StudentAssignments from "./student-assignments";
 import StudentAttendance from "./student-attendance";
 import StudentClasses from "./student-classes";
 import StudentDocuments from "./student-documents";
@@ -196,7 +197,8 @@ export default async function StudentRecord({
             </Card>
           }
         >
-          <StudentClasses studentId={id} />
+          <StudentClasses studentId={id} user={user} />
+          <StudentAssignments studentId={id} />
         </Suspense>
       )}
 
