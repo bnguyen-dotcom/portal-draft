@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { visibleClasses } from "../../../lib/access";
 import { query } from "../../../lib/db";
-import type { User } from "../../../lib/session";
+import { can, type User } from "../../../lib/session";
 import Card from "./card";
 import { formatGrade, summarizeCredits, type GradedClass } from "./grades";
 
@@ -204,6 +204,14 @@ export default async function StudentClasses({
           />
         ) : (
           <p>No grades for this school year.</p>
+        )}
+        {can(user, "transcripts") && classes.some((item) => item.credits) && (
+          <a
+            href={`/dashboard/students/${studentId}/transcript`}
+            className="mt-4 inline-flex h-10 items-center rounded-lg border border-zinc-300 px-4 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          >
+            Download unofficial transcript
+          </a>
         )}
       </Card>
 

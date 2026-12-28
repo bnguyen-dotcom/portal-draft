@@ -70,6 +70,12 @@ export const permissions = {
     needs: ["students"],
     defaults: ["district", "office", "teacher", ...families],
   },
+  transcripts: {
+    label: "Unofficial transcripts",
+    hint: "Download a PDF of every high school class, grade and GPA",
+    needs: ["students", "grades"],
+    defaults: ["district", "office", ...families],
+  },
   attendance: {
     label: "Attendance",
     hint: "Absences and reasons, rates and charts",

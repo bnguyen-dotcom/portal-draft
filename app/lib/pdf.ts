@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont } from "pdf-lib";
 
 export type Column = {
   label: string;
@@ -19,11 +19,14 @@ export async function createPdf({
   subtitle,
   footer,
   landscape = false,
+  watermark,
 }: {
   title: string;
   subtitle: string[];
   footer: string;
   landscape?: boolean;
+  /** A word printed large and faint across every page. */
+  watermark?: string;
 }) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(title);
@@ -182,6 +185,19 @@ export async function createPdf({
     async save() {
       const pages = pdf.getPages();
       pages.forEach((item, index) => {
+        if (watermark) {
+          const angle = Math.PI / 4;
+          const half = bold.widthOfTextAtSize(watermark, 88) / 2;
+          item.drawText(watermark, {
+            x: size[0] / 2 - half * Math.cos(angle) + 22,
+            y: size[1] / 2 - half * Math.sin(angle) - 22,
+            size: 88,
+            font: bold,
+            color: gray,
+            opacity: 0.13,
+            rotate: degrees(45),
+          });
+        }
         item.drawText(clean(footer), {
           x: MARGIN,
           y: 22,
