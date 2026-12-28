@@ -1,18 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
-import { login } from "./actions";
-
-const inputClass =
-  "h-11 w-full rounded-lg border border-zinc-400 bg-transparent px-3 text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 dark:border-zinc-600";
+import { login, type LoginState } from "./actions";
+import FirstPasswordForm from "./first-password-form";
+import { FormError, inputClass, SubmitButton } from "./form-fields";
 
 export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
 
-  const [state, formAction, pending] = useActionState(login, {
-    error: "",
-    username: "",
-  });
+  const [state, formAction, pending] = useActionState<LoginState, FormData>(
+    login,
+    { error: "", username: "" },
+  );
+  if (state.firstSignIn) {
+    return <FirstPasswordForm account={state.firstSignIn} />;
+  }
 
   return (
     <form action={formAction} className="flex flex-col gap-5">
@@ -57,20 +60,17 @@ export default function LoginForm() {
         </div>
       </div>
 
-      <p
-        aria-live="polite"
-        className="text-sm text-red-600 empty:hidden dark:text-red-400"
-      >
-        {state.error}
-      </p>
+      <FormError>{state.error}</FormError>
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="h-11 cursor-pointer rounded-lg bg-blue-600 font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-      >
+      <SubmitButton disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
-      </button>
+      </SubmitButton>
+      <Link
+        href="/forgot-password"
+        className="text-center text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
+      >
+        Forgot password?
+      </Link>
     </form>
   );
 }

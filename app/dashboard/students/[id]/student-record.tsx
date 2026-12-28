@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { query } from "../../../lib/db";
 import { getPhotoUrls } from "../../../lib/photos";
-import { isUuid } from "../../../lib/uuid";
+import { can, type User } from "../../../lib/session";
 import StudentPhoto from "../../student-photo";
 import Card from "./card";
 import PhotoControls from "./photo-controls";
@@ -57,7 +57,7 @@ type Guardian = {
   can_view_records: boolean;
 };
 
-async function loadRecord(id: string) {
+async function loadRecord(id: string, showGuardians: boolean) {
   const [students, enrollments, guardians] = await Promise.all([
     query<Student>(
       `SELECT s.*, d.district_name
@@ -72,9 +72,9 @@ async function loadRecord(id: string) {
       [id],
     ),
     query<Guardian>(
-      `SELECT * FROM public.guardians WHERE student_uuid = $1
+      `SELECT * FROM public.guardians WHERE student_uuid = $1 AND $2
        ORDER BY is_primary DESC, last_name, first_name`,
-      [id],
+      [id, showGuardians],
     ),
   ]);
   return {
@@ -99,14 +99,23 @@ function Details({ items }: { items: [string, string | null][] }) {
 
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
 
-/** Shows one student's full record. Check the session before rendering it. */
-export default async function StudentRecord({ id }: { id: string }) {
-  if (!isUuid(id)) notFound();
-
-  const record = await loadRecord(id).catch((error: Error) => {
-    console.error("Loading a student record failed:", error.message);
-    return null;
-  });
+/**
+ * Shows the parts of a student's record that this person may see. Check that
+ * they may see the student at all before rendering it.
+ */
+export default async function StudentRecord({
+  id,
+  user,
+}: {
+  id: string;
+  user: User;
+}) {
+  const record = await loadRecord(id, can(user, "guardians")).catch(
+    (error: Error) => {
+      console.error("Loading a student record failed:", error.message);
+      return null;
+    },
+  );
   if (!record) {
     return (
       <p role="alert" className="text-red-600 dark:text-red-400">
@@ -131,12 +140,14 @@ export default async function StudentRecord({ id }: { id: string }) {
 
   return (
     <>
-      <Link
-        href={`/dashboard/students/${id}/edit`}
-        className="float-right ml-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-      >
-        Edit
-      </Link>
+      {can(user, "edit_students") && (
+        <Link
+          href={`/dashboard/students/${id}/edit`}
+          className="float-right ml-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        >
+          Edit
+        </Link>
+      )}
       <div className="flex flex-wrap items-center gap-5">
         <StudentPhoto
           url={photoUrl}
@@ -153,7 +164,9 @@ export default async function StudentRecord({ id }: { id: string }) {
           <p className="mt-2 text-zinc-600 dark:text-zinc-400">
             Student ID {student.student_id} · {student.status}
           </p>
-          <PhotoControls studentId={id} hasPhoto={photoUrl !== undefined} />
+          {can(user, "edit_students") && (
+            <PhotoControls studentId={id} hasPhoto={photoUrl !== undefined} />
+          )}
         </div>
       </div>
 
@@ -161,37 +174,50 @@ export default async function StudentRecord({ id }: { id: string }) {
         <Details
           items={[
             ["Preferred name", student.preferred_name],
-            ["Date of birth", student.date_of_birth],
-            ["Gender", student.gender],
-            ["Home language", student.home_language],
             ["Local ID", student.local_id],
             ["District", student.district_name],
-            ["Address", address],
+            ...(can(user, "personal")
+              ? ([
+                  ["Date of birth", student.date_of_birth],
+                  ["Gender", student.gender],
+                  ["Home language", student.home_language],
+                  ["Address", address],
+                ] as [string, string | null][])
+              : []),
           ]}
         />
       </Card>
 
-      <Suspense
-        fallback={
-          <Card title="Classes and grades">
-            <p>Loading classes…</p>
-          </Card>
-        }
-      >
-        <StudentClasses studentId={id} />
-      </Suspense>
-
-      <Card title="Attendance">
-        <Suspense fallback={<p>Loading attendance…</p>}>
-          <StudentAttendance studentId={id} />
+      {can(user, "grades") && (
+        <Suspense
+          fallback={
+            <Card title="Classes and grades">
+              <p>Loading classes…</p>
+            </Card>
+          }
+        >
+          <StudentClasses studentId={id} />
         </Suspense>
-      </Card>
+      )}
 
-      <Card title="Documents">
-        <Suspense fallback={<p>Loading documents…</p>}>
-          <StudentDocuments studentId={id} />
-        </Suspense>
-      </Card>
+      {can(user, "attendance") && (
+        <Card title="Attendance">
+          <Suspense fallback={<p>Loading attendance…</p>}>
+            <StudentAttendance studentId={id} />
+          </Suspense>
+        </Card>
+      )}
+
+      {can(user, "documents") && (
+        <Card title="Documents">
+          <Suspense fallback={<p>Loading documents…</p>}>
+            <StudentDocuments
+              studentId={id}
+              canEdit={can(user, "edit_documents")}
+            />
+          </Suspense>
+        </Card>
+      )}
 
       <Card title="Enrollments">
         {enrollments.length === 0 && <p>No enrollments yet.</p>}
@@ -236,29 +262,31 @@ export default async function StudentRecord({ id }: { id: string }) {
         )}
       </Card>
 
-      <Card title="Guardians">
-        {guardians.length === 0 && <p>No guardians yet.</p>}
-        <div className="flex flex-col gap-8">
-          {guardians.map((guardian) => (
-            <div key={guardian.guardian_id}>
-              <h3 className="mb-3 font-semibold">
-                {guardian.first_name} {guardian.last_name}
-                {guardian.is_primary && " (primary)"}
-              </h3>
-              <Details
-                items={[
-                  ["Relationship", guardian.relationship],
-                  ["Phone", guardian.phone],
-                  ["Email", guardian.email],
-                  ["Preferred language", guardian.preferred_language],
-                  ["Can pick up", yesNo(guardian.can_pick_up)],
-                  ["Can view records", yesNo(guardian.can_view_records)],
-                ]}
-              />
-            </div>
-          ))}
-        </div>
-      </Card>
+      {can(user, "guardians") && (
+        <Card title="Guardians">
+          {guardians.length === 0 && <p>No guardians yet.</p>}
+          <div className="flex flex-col gap-8">
+            {guardians.map((guardian) => (
+              <div key={guardian.guardian_id}>
+                <h3 className="mb-3 font-semibold">
+                  {guardian.first_name} {guardian.last_name}
+                  {guardian.is_primary && " (primary)"}
+                </h3>
+                <Details
+                  items={[
+                    ["Relationship", guardian.relationship],
+                    ["Phone", guardian.phone],
+                    ["Email", guardian.email],
+                    ["Preferred language", guardian.preferred_language],
+                    ["Can pick up", yesNo(guardian.can_pick_up)],
+                    ["Can view records", yesNo(guardian.can_view_records)],
+                  ]}
+                />
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
     </>
   );
 }

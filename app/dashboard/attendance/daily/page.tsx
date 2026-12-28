@@ -4,7 +4,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { hasPeriods } from "../../../lib/attendance-kinds";
 import { query } from "../../../lib/db";
-import { requireUser } from "../../../lib/session";
+import { can, requireUser } from "../../../lib/session";
+import { NoAccess } from "../../allowed";
 import { loadScope } from "../scope";
 import RollForm, { type RollStudent } from "./roll-form";
 
@@ -16,7 +17,14 @@ const fieldClass =
   "h-10 max-w-full rounded-lg border border-zinc-400 bg-white px-2 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 dark:border-zinc-600 dark:bg-zinc-950";
 const grades = ["K", ...Array.from({ length: 12 }, (_, i) => String(i + 1))];
 
-async function loadRoll(school: string, grade: string, day: string) {
+/** Teachers get only their own students; `teacherId` is null for others. */
+async function loadRoll(
+  school: string,
+  grade: string,
+  day: string,
+  teacherId: string | null,
+) {
+  const params = [school, grade, day, teacherId];
   const [students, saved] = await Promise.all([
     query<RollStudent>(
       `SELECT s.id, s.last_name || ', ' || s.first_name AS name, s.student_id,
@@ -26,24 +34,47 @@ async function loadRoll(school: string, grade: string, day: string) {
        LEFT JOIN public.absences a ON a.student_uuid = s.id AND a.day = $3
        WHERE e.school_id = $1 AND e.grade_level = $2 AND e.entry_date <= $3
          AND coalesce(e.exit_date, 'infinity') >= $3
+         AND ($4::uuid IS NULL OR EXISTS (
+           SELECT 1 FROM public.student_classes g
+           JOIN public.classes c USING (class_id)
+           WHERE g.student_uuid = s.id AND c.teacher_id = $4
+             AND c.school_id = $1 AND c.school_year = e.school_year))
        ORDER BY s.last_name, s.first_name, s.id`,
-      [school, grade, day],
+      params,
     ),
     query<{ saved_by: string; saved_at: string }>(
       `SELECT saved_by, to_char(saved_at AT TIME ZONE 'America/Los_Angeles',
          'YYYY-MM-DD HH24:MI') AS saved_at
        FROM public.attendance_rolls
-       WHERE school_id = $1 AND grade_level = $2 AND day = $3`,
-      [school, grade, day],
+       WHERE school_id = $1 AND grade_level = $2 AND day = $3
+         AND teacher_id IS NOT DISTINCT FROM $4::uuid`,
+      params,
     ),
   ]);
   return { students: students.rows, saved: saved.rows[0] };
 }
 
+/** The grades of a teacher's students this year. */
+async function loadTaughtGrades(teacherId: string) {
+  const { rows } = await query<{ grade_level: string }>(
+    `SELECT DISTINCT e.grade_level FROM public.classes c
+     JOIN public.student_classes g USING (class_id)
+     JOIN public.enrollments e ON e.student_uuid = g.student_uuid
+       AND e.school_year = c.school_year AND e.school_id = c.school_id
+     WHERE c.teacher_id = $1
+       AND c.school_year = (SELECT max(school_year) FROM public.classes)`,
+    [teacherId],
+  );
+  return grades.filter((grade) =>
+    rows.some((row) => row.grade_level === grade),
+  );
+}
+
 async function Daily({
   searchParams,
 }: Pick<PageProps<"/dashboard/attendance/daily">, "searchParams">) {
-  await requireUser();
+  const user = await requireUser();
+  if (!can(user, "take_attendance")) return <NoAccess />;
 
   const params = await searchParams;
   const failed = (error: Error) => {
@@ -63,21 +94,30 @@ async function Daily({
   const startYear =
     requested &&
     Number(requested.slice(0, 4)) - (requested.slice(5) < "07-01" ? 1 : 0);
-  const scope = await loadScope({
+  const scope = await loadScope(user, {
     ...params,
     year: startYear ? `${startYear}-${startYear + 1}` : undefined,
   }).catch(failed);
   if (scope === undefined) return error;
   if (scope === null) return <p>There&apos;s no school calendar yet.</p>;
 
-  const { school, schools, days, today, district } = scope;
+  const { school, schools, days, today, district, teacherId } = scope;
   const past = days.filter((day) => day <= today);
   const day = requested ?? past[past.length - 1];
-  const grade = grades.find((item) => item === params.grade);
+  const choices = teacherId
+    ? await loadTaughtGrades(teacherId).catch(() => grades)
+    : grades;
+  const grade =
+    choices.find((item) => item === params.grade) ??
+    (choices.length === 1 ? choices[0] : undefined);
   const isSchoolDay = past.includes(day);
+  // Teachers can only change attendance for the classes they teach now.
+  const isPastYear = !!teacherId && scope.schoolYear !== scope.years[0];
   const roll =
-    school && grade && isSchoolDay
-      ? await loadRoll(school.school_id, grade, day).catch(failed)
+    school && grade && isSchoolDay && !isPastYear
+      ? await loadRoll(school.school_id, grade, day, teacherId ?? null).catch(
+          failed,
+        )
       : null;
 
   return (
@@ -113,7 +153,7 @@ async function Daily({
             className={fieldClass}
           >
             <option value="">Choose</option>
-            {grades.map((item) => (
+            {choices.map((item) => (
               <option key={item}>{item}</option>
             ))}
           </select>
@@ -140,11 +180,21 @@ async function Daily({
       {!school || !grade ? (
         <p>Choose a school, grade and date to see the students.</p>
       ) : !isSchoolDay ? (
-        <p>{day > today ? "That day hasn't happened yet." : `${day} wasn't a school day.`}</p>
+        <p>
+          {day > today
+            ? "That day hasn't happened yet."
+            : `${day} wasn't a school day.`}
+        </p>
+      ) : isPastYear ? (
+        <p>You can only take attendance for this school year.</p>
       ) : !roll ? (
         error
       ) : roll.students.length === 0 ? (
-        <p>No students were enrolled in that grade on that day.</p>
+        <p>
+          {teacherId
+            ? "None of your students were in that grade on that day."
+            : "No students were enrolled in that grade on that day."}
+        </p>
       ) : (
         <>
           <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">

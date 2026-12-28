@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { loadDistrictsAndSchools } from "../../../lib/attendance";
-import { requireUser } from "../../../lib/session";
+import { can, requireUser } from "../../../lib/session";
+import { NoAccess } from "../../allowed";
 import CodesForm from "./codes-form";
 
 export const metadata: Metadata = {
@@ -10,7 +11,8 @@ export const metadata: Metadata = {
 };
 
 async function Codes() {
-  await requireUser();
+  const user = await requireUser();
+  if (!can(user, "edit_schools")) return <NoAccess />;
 
   const data = await loadDistrictsAndSchools().catch((error: Error) => {
     console.error("Loading state codes failed:", error.message);

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { visibleSchools, visibleStudents } from "../lib/access";
 import { query } from "../lib/db";
+import { can, type User } from "../lib/session";
 import BarList from "./bar-list";
 import { compareGrades } from "./student-filters";
 import { listHref, StudentTable, type StudentRow } from "./student-list";
@@ -9,28 +11,41 @@ import { getPhotoUrls } from "../lib/photos";
 const cardClass =
   "rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950";
 
-async function loadSummary() {
+async function loadSummary(user: User) {
+  const totalParams: unknown[] = [];
+  const statusParams: unknown[] = [];
+  const gradeParams: unknown[] = [];
+  const recentParams: unknown[] = [];
   const [totals, statuses, grades, recent] = await Promise.all([
     query<{ schools: number; guardians: number }>(
-      `SELECT (SELECT count(*)::int FROM public.schools) AS schools,
-         (SELECT count(*)::int FROM public.guardians) AS guardians`,
+      `SELECT (SELECT count(*)::int FROM public.schools
+           WHERE ${visibleSchools(user, "school_id", totalParams)}) AS schools,
+         (SELECT count(*)::int FROM public.guardians g
+           WHERE ${visibleStudents(user, "g.student_uuid", totalParams)}) AS guardians`,
+      totalParams,
     ),
     query<{ status: string; count: number }>(
-      `SELECT status, count(*)::int AS count FROM public.students
+      `SELECT status, count(*)::int AS count FROM public.students s
+       WHERE ${visibleStudents(user, "s.id", statusParams)}
        GROUP BY status ORDER BY count DESC, status`,
+      statusParams,
     ),
     // Each student counts once, in the grade of their latest enrollment.
     query<{ grade: string; count: number }>(
       `SELECT grade_level AS grade, count(*)::int AS count FROM (
-         SELECT DISTINCT ON (student_uuid) grade_level FROM public.enrollments
+         SELECT DISTINCT ON (student_uuid) grade_level FROM public.enrollments e
+         WHERE ${visibleStudents(user, "e.student_uuid", gradeParams)}
          ORDER BY student_uuid, entry_date DESC, enrollment_id
        ) latest GROUP BY grade_level`,
+      gradeParams,
     ),
     query<StudentRow>(
       `SELECT s.id, s.student_id, s.first_name, s.last_name, s.preferred_name,
          s.status, e.school_name, e.grade_level
        FROM (
-         SELECT * FROM public.students ORDER BY created_at DESC, id LIMIT 5
+         SELECT * FROM public.students s
+         WHERE ${visibleStudents(user, "s.id", recentParams)}
+         ORDER BY created_at DESC, id LIMIT 5
        ) s
        LEFT JOIN LATERAL (
          SELECT sc.school_name, en.grade_level
@@ -39,6 +54,7 @@ async function loadSummary() {
          ORDER BY en.entry_date DESC, en.enrollment_id LIMIT 1
        ) e ON true
        ORDER BY s.created_at DESC, s.id`,
+      recentParams,
     ),
   ]);
   return {
@@ -72,8 +88,9 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export default async function HomeSummary() {
-  const summary = await loadSummary().catch((error: Error) => {
+export default async function HomeSummary({ user }: { user: User }) {
+  if (!can(user, "students")) return null;
+  const summary = await loadSummary(user).catch((error: Error) => {
     console.error("Loading the summary failed:", error.message);
     return null;
   });
@@ -101,12 +118,16 @@ export default async function HomeSummary() {
         <Link href={listHref("", { status: "Active" })} className={linkedCard}>
           <Total label="Active students" value={active} />
         </Link>
-        <Link href="/dashboard/schools" className={linkedCard}>
-          <Total label="Schools" value={schools} />
-        </Link>
-        <div className={cardClass}>
-          <Total label="Guardians" value={guardians} />
-        </div>
+        {can(user, "schools") && (
+          <Link href="/dashboard/schools" className={linkedCard}>
+            <Total label="Schools" value={schools} />
+          </Link>
+        )}
+        {can(user, "guardians") && (
+          <div className={cardClass}>
+            <Total label="Guardians" value={guardians} />
+          </div>
+        )}
       </div>
 
       {students > 0 && (

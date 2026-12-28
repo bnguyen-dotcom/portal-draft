@@ -1,6 +1,17 @@
 import { Suspense } from "react";
 import { logout } from "../actions";
-import Tabs, { TabBar } from "./tabs";
+import { getUser } from "../lib/session";
+import Tabs from "./tabs";
+
+async function AllowedTabs() {
+  const user = await getUser();
+  return (
+    <Tabs
+      permissions={[...(user?.permissions ?? [])]}
+      isAdmin={user?.group === "admin"}
+    />
+  );
+}
 
 /**
  * The header and tabs around every signed-in page. Layouts don't run again on
@@ -23,8 +34,8 @@ export default function DashboardLayout({
             </button>
           </form>
         </div>
-        <Suspense fallback={<TabBar />}>
-          <Tabs />
+        <Suspense fallback={<div className="h-11" />}>
+          <AllowedTabs />
         </Suspense>
       </header>
       {children}

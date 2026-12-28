@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { canSeeStudent } from "../../../../lib/access";
 import { query } from "../../../../lib/db";
-import { getUser } from "../../../../lib/session";
-import { isUuid } from "../../../../lib/uuid";
+import { can, requireUser } from "../../../../lib/session";
 import { updateStudent } from "../../../actions";
+import { NoAccess } from "../../../allowed";
 import { studentEditFields } from "../../../forms";
 import RecordForm from "../../../record-form";
 
@@ -24,22 +25,23 @@ const options = Object.fromEntries(
 async function EditStudent({
   params,
 }: Pick<PageProps<"/dashboard/students/[id]/edit">, "params">) {
-  const user = await getUser();
-  if (!user) redirect("/");
+  const user = await requireUser();
+  if (!can(user, "edit_students")) return <NoAccess />;
 
   const { id } = await params;
-  if (!isUuid(id)) notFound();
+  if (!(await canSeeStudent(user, id))) notFound();
 
   // updated_at is read as text because a JavaScript Date would round it.
-  const result = await query<Record<string, string | null> & { version: string }>(
-      `SELECT *, updated_at::text AS version
+  const result = await query<
+    Record<string, string | null> & { version: string }
+  >(
+    `SELECT *, updated_at::text AS version
        FROM public.students WHERE id = $1`,
-      [id],
-    )
-    .catch((error: Error) => {
-      console.error("Loading a student to edit failed:", error.message);
-      return null;
-    });
+    [id],
+  ).catch((error: Error) => {
+    console.error("Loading a student to edit failed:", error.message);
+    return null;
+  });
   if (!result) {
     return (
       <p role="alert" className="text-red-600 dark:text-red-400">

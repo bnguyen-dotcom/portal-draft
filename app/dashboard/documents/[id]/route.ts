@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { canSeeStudent, logAccess } from "../../../lib/access";
 import { query } from "../../../lib/db";
 import { createDownloadUrl } from "../../../lib/documents";
-import { getUser } from "../../../lib/session";
+import { can, getUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
 
 /** Checks the session, then sends the browser to a short-lived S3 link. */
@@ -21,13 +22,24 @@ export async function GET(
        WHERE document_id = $1`,
       [id],
     );
-    if (rows.length === 0) return new NextResponse("Not found", { status: 404 });
+    // The same answer either way, so it doesn't reveal what exists.
+    if (
+      rows.length === 0 ||
+      !can(user, "documents") ||
+      !(await canSeeStudent(user, rows[0].student_uuid))
+    ) {
+      return new NextResponse("Not found", { status: 404 });
+    }
 
     const url = await createDownloadUrl(
       rows[0].student_uuid,
       id,
       rows[0].file_name,
     );
+    await logAccess(user, "Downloaded document", {
+      studentId: rows[0].student_uuid,
+      detail: rows[0].file_name,
+    });
     return NextResponse.redirect(url, {
       headers: { "Cache-Control": "no-store" },
     });

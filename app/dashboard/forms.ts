@@ -1,3 +1,5 @@
+import { can, type User } from "../lib/session";
+
 export type Field = {
   name: string;
   label: string;
@@ -159,6 +161,20 @@ export const forms: Record<string, TableForm> = {
     ],
   },
 };
+
+/** Whether someone can add records to a table. */
+export function canAdd(user: User, table: string) {
+  switch (table) {
+    case "students":
+    case "enrollments":
+    case "guardians":
+      return can(user, "edit_students");
+    case "schools":
+      return can(user, "edit_schools");
+    default:
+      return user.group === "admin";
+  }
+}
 
 /**
  * District is left out because a student's enrollments and guardians are tied

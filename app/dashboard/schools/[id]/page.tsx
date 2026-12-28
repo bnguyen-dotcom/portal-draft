@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { visibleSchools } from "../../../lib/access";
 import { query } from "../../../lib/db";
-import { requireUser } from "../../../lib/session";
+import { can, requireUser, type User } from "../../../lib/session";
+import { NoAccess } from "../../allowed";
 import BarList from "../../bar-list";
 import { compareGrades } from "../../student-filters";
 import { listHref, loadStudents, StudentTable } from "../../student-list";
@@ -24,13 +26,15 @@ type School = Record<"school_id" | "school_name" | "district_name", string> &
     string | null
   >;
 
-async function loadSchool(id: string) {
+async function loadSchool(user: User, id: string) {
+  const params: unknown[] = [id];
   const [schools, grades, students] = await Promise.all([
     query<School>(
       `SELECT sc.*, d.district_name
        FROM public.schools sc JOIN public.districts d USING (district_id)
-       WHERE sc.school_id = $1`,
-      [id],
+       WHERE sc.school_id = $1
+         AND ${visibleSchools(user, "sc.school_id", params)}`,
+      params,
     ),
     query<{ grade: string; count: number }>(
       `SELECT grade_level AS grade, count(*)::int AS count FROM (
@@ -40,7 +44,7 @@ async function loadSchool(id: string) {
        ) latest WHERE school_id = $1 GROUP BY grade_level`,
       [id],
     ),
-    loadStudents("", { school: id }, 1),
+    loadStudents(user, "", { school: id }, 1),
   ]);
   return {
     school: schools.rows[0],
@@ -61,10 +65,11 @@ function decodeId(id: string) {
 async function SchoolDetails({
   params,
 }: Pick<PageProps<"/dashboard/schools/[id]">, "params">) {
-  await requireUser();
+  const user = await requireUser();
+  if (!can(user, "schools")) return <NoAccess />;
 
   const id = decodeId((await params).id);
-  const data = await loadSchool(id).catch((error: Error) => {
+  const data = await loadSchool(user, id).catch((error: Error) => {
     console.error("Loading a school failed:", error.message);
     return null;
   });
@@ -126,32 +131,37 @@ async function SchoolDetails({
           </section>
         )}
       </div>
-      <section className="mt-10">
-        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-          <h2 className="text-xl font-semibold">Students</h2>
-          {students.total > 0 && (
-            <Link
-              href={listHref("", { school: id })}
-              className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
-            >
-              Search and filter these students
-            </Link>
-          )}
-        </div>
-        {students.total === 0 ? (
-          <p>No students are enrolled here yet.</p>
-        ) : (
-          <>
-            <StudentTable rows={students.rows} photoUrls={students.photoUrls} />
-            {students.total > students.rows.length && (
-              <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
-                Showing the first {students.rows.length} of{" "}
-                {students.total.toLocaleString("en-US")}.
-              </p>
+      {can(user, "students") && (
+        <section className="mt-10">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+            <h2 className="text-xl font-semibold">Students</h2>
+            {students.total > 0 && (
+              <Link
+                href={listHref("", { school: id })}
+                className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
+              >
+                Search and filter these students
+              </Link>
             )}
-          </>
-        )}
-      </section>
+          </div>
+          {students.total === 0 ? (
+            <p>No students are enrolled here yet.</p>
+          ) : (
+            <>
+              <StudentTable
+                rows={students.rows}
+                photoUrls={students.photoUrls}
+              />
+              {students.total > students.rows.length && (
+                <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
+                  Showing the first {students.rows.length} of{" "}
+                  {students.total.toLocaleString("en-US")}.
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
     </>
   );
 }

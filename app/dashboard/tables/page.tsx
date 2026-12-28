@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireUser } from "../../lib/session";
+import { NoAccess } from "../allowed";
 import DatabaseView from "../database-view";
 
 export const metadata: Metadata = {
@@ -10,7 +11,8 @@ export const metadata: Metadata = {
 async function Tables({
   searchParams,
 }: Pick<PageProps<"/dashboard/tables">, "searchParams">) {
-  await requireUser();
+  const user = await requireUser();
+  if (user.group !== "admin") return <NoAccess />;
 
   const { table } = await searchParams;
   return <DatabaseView table={typeof table === "string" ? table : undefined} />;

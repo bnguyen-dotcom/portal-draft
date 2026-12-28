@@ -1,4 +1,6 @@
+import { visibleSchools } from "../lib/access";
 import { query } from "../lib/db";
+import { can, type User } from "../lib/session";
 
 /** The student list's filters. Each name is also its name in the URL. */
 export const filterLabels = {
@@ -18,12 +20,19 @@ export type FilterOptions = Record<
 
 export const filterNames = Object.keys(filterLabels) as FilterName[];
 
+/** Filtering by a personal detail would reveal it, so it needs permission. */
+export const filtersFor = (user: User) =>
+  can(user, "personal")
+    ? filterNames
+    : filterNames.filter((name) => name !== "gender" && name !== "language");
+
 /** Picks the filters out of the page's URL, ignoring anything else. */
 export function readFilters(
+  user: User,
   searchParams: Record<string, string | string[] | undefined>,
 ) {
   const filters: Filters = {};
-  for (const name of filterNames) {
+  for (const name of filtersFor(user)) {
     const value = searchParams[name];
     if (typeof value === "string" && value) filters[name] = value.slice(0, 100);
   }
@@ -39,7 +48,8 @@ export function compareGrades(a: string, b: string) {
 }
 
 /** Loads the choices for each filter from the values that are in use. */
-export async function loadFilterOptions(): Promise<FilterOptions> {
+export async function loadFilterOptions(user: User): Promise<FilterOptions> {
+  const params: unknown[] = [];
   const { rows } = await query<{
     filter: FilterName;
     value: string;
@@ -47,12 +57,14 @@ export async function loadFilterOptions(): Promise<FilterOptions> {
   }>(
     `SELECT 'school' AS filter, school_id AS value, school_name AS label
        FROM public.schools
+       WHERE ${visibleSchools(user, "school_id", params)}
      UNION SELECT 'grade', grade_level, grade_level FROM public.enrollments
      UNION SELECT 'status', status, status FROM public.students
      UNION SELECT 'gender', gender, gender FROM public.students
        WHERE gender IS NOT NULL
      UNION SELECT 'language', home_language, home_language FROM public.students
        WHERE home_language IS NOT NULL`,
+    params,
   );
 
   const options: FilterOptions = {

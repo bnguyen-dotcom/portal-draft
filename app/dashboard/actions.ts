@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import pg from "pg";
+import { canSeeStudent, logAccess, visibleStudents } from "../lib/access";
 import { query } from "../lib/db";
-import { getUser } from "../lib/session";
-import { forms, studentEditFields } from "./forms";
+import { can, getUser, type User } from "../lib/session";
+import { canAdd, forms, studentEditFields } from "./forms";
 import { parseForm } from "./parse-form";
 
 export type FormState = {
@@ -28,6 +29,47 @@ function describeError(code: string | undefined) {
     default:
       return "Couldn't save. Please try again.";
   }
+}
+
+const NOT_ALLOWED = "You don't have permission to do that.";
+
+/**
+ * Checks a new record against the schools someone works at. Returns a message
+ * if it belongs somewhere else.
+ */
+async function findScopeProblem(
+  user: User,
+  table: string,
+  values: Record<string, string>,
+  studentId: string | undefined,
+) {
+  const { scope } = user;
+  if (scope.type === "all") return null;
+  if (scope.type !== "schools") return NOT_ALLOWED;
+  if (table === "students") {
+    const { rows } = await query(
+      `SELECT 1 FROM public.schools
+       WHERE district_id = $1 AND school_id = ANY ($2::text[])`,
+      [values.district_id, scope.schoolIds],
+    );
+    return rows.length > 0 ? null : "Choose your own district.";
+  }
+  if (!studentId) return NOT_ALLOWED;
+  if (table === "enrollments" && !scope.schoolIds.includes(values.school_id)) {
+    return "You can only enroll students in your own school.";
+  }
+  if (await canSeeStudent(user, studentId)) return null;
+  if (table === "enrollments") {
+    // Someone who has left their last school can be enrolled in a new one.
+    const { rows } = await query(
+      `SELECT 1 FROM public.enrollments
+       WHERE student_uuid = $1 AND exit_date IS NULL`,
+      [studentId],
+    );
+    if (rows.length === 0) return null;
+    return "That student is still enrolled at another school. Ask that school to end the enrollment first.";
+  }
+  return "That student isn't at your school.";
 }
 
 /** The page that shows a new record. */
@@ -57,6 +99,7 @@ export async function addRecord(
   if (!Object.hasOwn(forms, table)) {
     return { ...previous, error: "Unknown form." };
   }
+  if (!canAdd(user, table)) return { ...previous, error: NOT_ALLOWED };
   const form = forms[table];
   const parsed = parseForm(form.fields, formData);
   const { values } = parsed;
@@ -81,6 +124,7 @@ export async function addRecord(
     params.push(user.username);
   }
 
+  let studentId: string | undefined;
   if (form.belongsToStudent) {
     try {
       const { rows } = await query<{ id: string; district_id: string }>(
@@ -91,6 +135,7 @@ export async function addRecord(
       if (rows.length > 1) {
         return fail("More than one district has a student with that ID.");
       }
+      studentId = rows[0].id;
       columns.push("student_uuid", "district_id");
       params.push(rows[0].id, rows[0].district_id);
     } catch (error) {
@@ -100,9 +145,20 @@ export async function addRecord(
     }
   }
 
+  try {
+    const problem = await findScopeProblem(user, table, values, studentId);
+    if (problem) return fail(problem);
+  } catch (error) {
+    const { code } = error as { code?: string };
+    console.error("Checking a new record failed:", code ?? "no error code");
+    return fail(describeError(code));
+  }
+
   // Table and column names come from forms.ts, never from the request.
   const placeholders = params.map((_, index) => `$${index + 1}`);
-  const columnList = columns.map((name) => pg.escapeIdentifier(name)).join(", ");
+  const columnList = columns
+    .map((name) => pg.escapeIdentifier(name))
+    .join(", ");
   let path: string;
   try {
     const { rows } = await query<Record<string, string>>(
@@ -111,6 +167,9 @@ export async function addRecord(
       params,
     );
     path = newRecordPath(table, rows[0]);
+    await logAccess(user, form.title, {
+      studentId: table === "students" ? rows[0].id : studentId,
+    });
   } catch (error) {
     // Log the code only: the full error can contain student details.
     const { code } = error as { code?: string };
@@ -141,6 +200,7 @@ export async function updateStudent(
     values,
     attempt: previous.attempt + 1,
   });
+  if (!can(user, "edit_students")) return fail(NOT_ALLOWED);
   if (error) return fail(error);
 
   // Column names come from forms.ts, never from the request.
@@ -148,17 +208,20 @@ export async function updateStudent(
   const assignments = changes
     .map(([name], index) => `${pg.escapeIdentifier(name)} = $${index + 3}`)
     .join(", ");
+  const params: unknown[] = [id, version, ...changes.map(([, value]) => value)];
   try {
     const { rows } = await query(
-      `UPDATE public.students SET ${assignments}
-       WHERE id = $1 AND updated_at = $2::timestamptz RETURNING id`,
-      [id, version, ...changes.map(([, value]) => value)],
+      `UPDATE public.students s SET ${assignments}
+       WHERE id = $1 AND updated_at = $2::timestamptz
+         AND ${visibleStudents(user, "s.id", params)} RETURNING id`,
+      params,
     );
     if (rows.length === 0) {
       return fail(
         "This record changed since you opened it. Reload the page and try again.",
       );
     }
+    await logAccess(user, "Edited student", { studentId: id });
   } catch (caught) {
     const { code } = caught as { code?: string };
     console.error("Updating a student failed:", code ?? "no error code");

@@ -66,22 +66,30 @@ export async function loadSummaries({
   schoolYear,
   schoolId,
   studentId,
+  teacherId,
   to,
 }: {
   districtId: string;
   schoolYear: string;
   schoolId?: string;
   studentId?: string;
+  /** Only students who had a class with this teacher that year. */
+  teacherId?: string;
   to: string;
 }) {
   const { rows } = await query<StudentSummary>(
     `WITH enrolled AS (
        SELECT student_uuid, school_id, grade_level, entry_date,
          least(coalesce(exit_date, 'infinity'), $4::date) AS last_date
-       FROM public.enrollments
+       FROM public.enrollments e
        WHERE district_id = $1 AND school_year = $2
          AND ($3::text IS NULL OR school_id = $3)
          AND ($5::uuid IS NULL OR student_uuid = $5)
+         AND ($6::uuid IS NULL OR EXISTS (
+           SELECT 1 FROM public.student_classes g
+           JOIN public.classes c USING (class_id)
+           WHERE g.student_uuid = e.student_uuid AND c.teacher_id = $6
+             AND c.school_id = e.school_id AND c.school_year = e.school_year))
      ), spans AS (
        SELECT x.entry_date, x.last_date, count(d.day)::int AS days
        FROM (SELECT DISTINCT entry_date, last_date FROM enrolled) x
@@ -122,7 +130,14 @@ export async function loadSummaries({
      LEFT JOIN missed m USING (student_uuid, school_id)
      WHERE x.expected > 0
      ORDER BY sc.school_name, x.school_id, s.last_name, s.first_name, s.id`,
-    [districtId, schoolYear, schoolId ?? null, to, studentId ?? null],
+    [
+      districtId,
+      schoolYear,
+      schoolId ?? null,
+      to,
+      studentId ?? null,
+      teacherId ?? null,
+    ],
   );
   return rows;
 }

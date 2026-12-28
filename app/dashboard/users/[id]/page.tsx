@@ -1,0 +1,68 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { requireUser } from "../../../lib/session";
+import { isUuid } from "../../../lib/uuid";
+import { NoAccess } from "../../allowed";
+import { loadGroupSettings, loadPerson, loadPlaces } from "../data";
+import PersonForm from "./person-form";
+
+export const metadata: Metadata = {
+  title: "User | Portal",
+};
+
+async function Person({
+  params,
+}: Pick<PageProps<"/dashboard/users/[id]">, "params">) {
+  const user = await requireUser();
+  if (user.group !== "admin") return <NoAccess />;
+
+  const { id } = await params;
+  if (!isUuid(id)) notFound();
+  const data = await Promise.all([
+    loadPerson(id),
+    loadGroupSettings(),
+    loadPlaces(),
+  ]).catch((error: Error) => {
+    console.error("Loading a user failed:", error.message);
+    return null;
+  });
+  if (!data) {
+    return (
+      <p role="alert" className="text-red-600 dark:text-red-400">
+        Couldn&apos;t load this person. Please try again later.
+      </p>
+    );
+  }
+  const [person, settings, places] = data;
+  if (!person) notFound();
+
+  return (
+    <>
+      <h2 className="text-2xl font-semibold break-words">
+        {person.full_name ?? person.username}
+      </h2>
+      <p className="mt-1 mb-6 text-sm text-zinc-600 dark:text-zinc-400">
+        Signs in as {person.username}
+      </p>
+      {id === user.id ? (
+        <p>
+          This is you. To avoid locking yourself out, ask another admin to
+          change your access.
+        </p>
+      ) : (
+        <PersonForm person={person} settings={settings} {...places} />
+      )}
+    </>
+  );
+}
+
+export default function PersonPage({
+  params,
+}: PageProps<"/dashboard/users/[id]">) {
+  return (
+    <Suspense fallback={<p>Loading…</p>}>
+      <Person params={params} />
+    </Suspense>
+  );
+}

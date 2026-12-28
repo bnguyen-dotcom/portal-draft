@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { requireUser } from "../../lib/session";
+import { can, requireUser } from "../../lib/session";
+import Allowed, { NoAccess } from "../allowed";
 import { readFilters } from "../student-filters";
 import StudentList from "../student-list";
 
@@ -12,14 +13,16 @@ export const metadata: Metadata = {
 async function Students({
   searchParams,
 }: Pick<PageProps<"/dashboard/students">, "searchParams">) {
-  await requireUser();
+  const user = await requireUser();
+  if (!can(user, "students")) return <NoAccess />;
 
   const urlParams = await searchParams;
   const { q, page } = urlParams;
   return (
     <StudentList
+      user={user}
       search={typeof q === "string" ? q.trim().slice(0, 100) : ""}
-      filters={readFilters(urlParams)}
+      filters={readFilters(user, urlParams)}
       page={/^[1-9]\d{0,5}$/.test(String(page)) ? Number(page) : 1}
     />
   );
@@ -33,12 +36,14 @@ export default function StudentsPage({
       <div className="mx-auto w-full max-w-5xl">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">Students</h1>
-          <Link
-            href="/dashboard/add/students"
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          >
-            Add student
-          </Link>
+          <Allowed permission="edit_students">
+            <Link
+              href="/dashboard/add/students"
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              Add student
+            </Link>
+          </Allowed>
         </div>
         <Suspense fallback={<p>Loading students…</p>}>
           <Students searchParams={searchParams} />

@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { canSeeStudent, logAccess } from "../../../../lib/access";
 import { loadStudentSummaries } from "../../../../lib/attendance";
 import { query } from "../../../../lib/db";
-import { reportingPeriods } from "../../../../lib/school-calendar";
-import { getUser } from "../../../../lib/session";
-import { isUuid } from "../../../../lib/uuid";
+import { reportingPeriods, today } from "../../../../lib/school-calendar";
+import { can, getUser } from "../../../../lib/session";
 import { loadScope } from "../../scope";
 import {
   absenceSummaryReport,
@@ -67,7 +67,26 @@ export async function GET(
   const { report } = await params;
   const search = Object.fromEntries(request.nextUrl.searchParams);
   try {
-    const scope = await loadScope(search);
+    // One student's attendance is part of their record, not a state report.
+    if (report === "student") {
+      const id = search.id ?? "";
+      if (!can(user, "attendance") || !(await canSeeStudent(user, id))) {
+        return message("Not found", 404);
+      }
+      const pdf = await buildStudentReport(id, today());
+      if (!pdf) return message("Not found", 404);
+      await logAccess(user, "Opened attendance PDF", { studentId: id });
+      return send(
+        pdf,
+        "application/pdf",
+        'inline; filename="student-attendance.pdf"',
+      );
+    }
+    if (!can(user, "reports")) {
+      return message("You don't have access to state reports.", 403);
+    }
+
+    const scope = await loadScope(user, search);
     if (!scope) return message("There's no school calendar yet.", 404);
 
     let pdf: Uint8Array | null = null;
@@ -94,13 +113,12 @@ export async function GET(
         String(search.grade),
         Number(search.month),
       );
-    } else if (report === "student") {
-      if (!isUuid(search.id)) return message("Not found", 404);
-      name = "student-attendance";
-      pdf = await buildStudentReport(search.id, scope.today);
     } else if (report === "calpads") {
       const result = await calpadsFile(scope, scope.schools);
       if (result.error !== undefined) return message(result.error, 409);
+      await logAccess(user, "Downloaded CALPADS file", {
+        detail: `${scope.schoolYear}, ${scope.school?.school_name ?? "all schools"}`,
+      });
       return send(
         result.file,
         "text/csv; charset=utf-8",
@@ -111,6 +129,7 @@ export async function GET(
     }
 
     if (!pdf) return message("There's nothing to report for that choice.", 404);
+    await logAccess(user, "Opened state report", { detail: name });
     return send(pdf, "application/pdf", `inline; filename="${name}.pdf"`);
   } catch (error) {
     console.error("Building a report failed:", (error as Error).message);

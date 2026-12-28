@@ -12,10 +12,12 @@ import {
 } from "../../lib/attendance-kinds";
 import { query } from "../../lib/db";
 import { today } from "../../lib/school-calendar";
-import { getUser } from "../../lib/session";
+import { can, getUser } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
+import { logAccess } from "../../lib/access";
 import { loadChartData } from "./chart-data";
 import type { ChartQuery, ChartResult } from "./chart-options";
+import { loadAllowedSchools, restrictChart } from "./scope";
 
 export type RollEntry = {
   student_uuid: string;
@@ -69,11 +71,17 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
   const user = await getUser();
   if (!user) redirect("/");
 
+  const notAllowed = { error: "You can't take attendance for these students." };
+  if (!can(user, "take_attendance")) return notAllowed;
   const problem = findProblem(roll);
   if (problem) return { error: problem };
 
   const { schoolId, grade, day, changes } = roll;
   try {
+    const allowed = await loadAllowedSchools(user);
+    if (allowed && !allowed.has(schoolId)) return notAllowed;
+    const teacherId = allowed?.get(schoolId) || null;
+
     // One statement, so it all saves or none of it does. Nothing saves unless
     // it's a school day, every student was enrolled in this school and grade
     // that day, and nobody else has changed the same students meanwhile.
@@ -96,7 +104,15 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
              WHERE e.student_uuid = i.student_uuid AND e.school_id = $1
                AND e.grade_level = $2 AND e.entry_date <= $3::date
                AND coalesce(e.exit_date, 'infinity') >= $3::date
-           )
+           ) OR ($6::uuid IS NOT NULL AND NOT EXISTS (
+             -- Teachers can only change their current students, this year.
+             SELECT 1 FROM public.student_classes g
+             JOIN public.classes c USING (class_id)
+             JOIN public.school_days d ON d.school_year = c.school_year
+             WHERE g.student_uuid = i.student_uuid AND c.teacher_id = $6
+               AND c.school_id = $1 AND d.day = $3::date
+               AND c.school_year = (SELECT max(school_year) FROM public.classes)
+           ))
          ) AS ok
        ), logged AS (
          INSERT INTO public.attendance_changes
@@ -119,9 +135,9 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
            updated_at = now()
        ), confirmed AS (
          INSERT INTO public.attendance_rolls
-           (school_id, grade_level, day, saved_by)
-         SELECT $1, $2, $3::date, $5 FROM checked WHERE ok
-         ON CONFLICT (school_id, grade_level, day) DO UPDATE SET
+           (school_id, grade_level, day, teacher_id, saved_by)
+         SELECT $1, $2, $3::date, $6::uuid, $5 FROM checked WHERE ok
+         ON CONFLICT (school_id, grade_level, day, teacher_id) DO UPDATE SET
            saved_by = excluded.saved_by, saved_at = now()
        )
        SELECT ok FROM checked`,
@@ -138,6 +154,7 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
           })),
         ),
         user.username,
+        teacherId,
       ],
     );
     if (!rows[0].ok) {
@@ -146,6 +163,9 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
           "Someone else changed this list, or a student isn't enrolled that day. Reload the page and try again.",
       };
     }
+    await logAccess(user, "Took attendance", {
+      detail: `${schoolId}, grade ${grade}, ${day}: ${changes.length} changed`,
+    });
   } catch (error) {
     const { code } = error as { code?: string };
     console.error("Saving attendance failed:", code ?? "no error code");
@@ -160,7 +180,9 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
 export async function loadChart(input: ChartQuery): Promise<ChartResult> {
   const user = await getUser();
   if (!user) redirect("/");
-  return loadChartData(input, today());
+  const allowed = can(user, "attendance") && (await restrictChart(user, input));
+  if (!allowed) return { error: "You don't have access to that." };
+  return loadChartData(allowed, today());
 }
 
 export type CodesState = { message: string; isError: boolean } | null;
@@ -173,6 +195,10 @@ export async function saveCodes(
 ): Promise<CodesState> {
   const user = await getUser();
   if (!user) redirect("/");
+
+  if (!can(user, "edit_schools")) {
+    return { message: "You don't have permission to do that.", isError: true };
+  }
 
   const codes: { id: string; code: string }[] = [];
   for (const [name, value] of formData) {
@@ -201,6 +227,7 @@ export async function saveCodes(
     console.error("Saving state codes failed:", code ?? "no error code");
     return { message: "Couldn't save. Please try again.", isError: true };
   }
+  await logAccess(user, "Edited state codes");
   revalidatePath("/dashboard/attendance", "layout");
   return { message: "Saved.", isError: false };
 }

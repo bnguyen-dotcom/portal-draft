@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { getUser } from "../../../lib/session";
+import { canSeeStudent, logAccess } from "../../../lib/access";
+import { can, requireUser } from "../../../lib/session";
+import { NoAccess } from "../../allowed";
 import StudentRecord from "./student-record";
 
 export const metadata: Metadata = {
@@ -12,11 +14,13 @@ export const metadata: Metadata = {
 async function ProtectedRecord({
   params,
 }: Pick<PageProps<"/dashboard/students/[id]">, "params">) {
-  const user = await getUser();
-  if (!user) redirect("/");
+  const user = await requireUser();
+  if (!can(user, "students")) return <NoAccess />;
 
   const { id } = await params;
-  return <StudentRecord id={id} />;
+  if (!(await canSeeStudent(user, id))) notFound();
+  await logAccess(user, "Viewed student", { studentId: id });
+  return <StudentRecord id={id} user={user} />;
 }
 
 export default function StudentPage({

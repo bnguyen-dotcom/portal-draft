@@ -101,6 +101,9 @@ type Props = {
   initialResult: ChartResult;
   schools: { school_id: string; school_name: string }[];
   teachers: ChartTeacher[];
+  canSeeAllSchools: boolean;
+  /** Teachers only ever see their own students. */
+  isTeacher: boolean;
   /** Date ranges to pick from. The first is all of the attendance on file. */
   ranges: { label: string; from: string; to: string }[];
 };
@@ -110,6 +113,8 @@ export default function AttendanceChart({
   initialResult,
   schools,
   teachers,
+  canSeeAllSchools,
+  isTeacher,
   ranges,
 }: Props) {
   const [query, setQuery] = useState(initialQuery);
@@ -133,11 +138,9 @@ export default function AttendanceChart({
     const request = ++latest.current;
     if (isTyping) return;
     startTransition(async () => {
-      const loaded = await loadChart(next).catch(
-        (): ChartResult => ({
-          error: "Couldn't load the chart. Check your connection and try again.",
-        }),
-      );
+      const loaded = await loadChart(next).catch((): ChartResult => ({
+        error: "Couldn't load the chart. Check your connection and try again.",
+      }));
       // Skip answers to questions the user has since changed.
       if (request === latest.current) {
         startTransition(() => setResult(loaded));
@@ -163,7 +166,10 @@ export default function AttendanceChart({
   let content: ReactNode;
   if ("error" in result) {
     content = (
-      <p role="alert" className="py-10 text-center text-red-600 dark:text-red-400">
+      <p
+        role="alert"
+        className="py-10 text-center text-red-600 dark:text-red-400"
+      >
         {result.error}
       </p>
     );
@@ -174,7 +180,9 @@ export default function AttendanceChart({
     const { isRate, label } = measures[name];
     const all = toPoints(rows, groupBy, name);
     if (isSortable(groupBy) && order !== "name") {
-      all.sort((a, b) => (order === "high" ? b.value - a.value : a.value - b.value));
+      all.sort((a, b) =>
+        order === "high" ? b.value - a.value : a.value - b.value,
+      );
     }
     const points = isSortable(groupBy) ? all.slice(0, limit) : all;
     const format = (value: number) =>
@@ -182,7 +190,8 @@ export default function AttendanceChart({
     const values = points.map((point) => point.value);
     // Attendance rates are all close to 100%, so zoom in where that's fair.
     // Bars and areas show size by length, so they always start at zero.
-    const isZoomed = name === "attendance" && (type === "line" || type === "dots");
+    const isZoomed =
+      name === "attendance" && (type === "line" || type === "dots");
     const ticks = niceTicks(
       isZoomed ? Math.min(...values, 99) : 0,
       Math.max(...values),
@@ -190,7 +199,8 @@ export default function AttendanceChart({
     ).filter((tick) => !isRate || tick <= 100);
     const tickFormat = (value: number) =>
       isRate ? `${Number(value.toFixed(2))}%` : formatNumber(value);
-    const isHorizontal = type === "bars" || (type === "dots" && !isTimeline(groupBy));
+    const isHorizontal =
+      type === "bars" || (type === "dots" && !isTimeline(groupBy));
     const Plot = isHorizontal ? HorizontalPlot : VerticalPlot;
     const heading = `${label} by ${groupings[groupBy].toLowerCase()}`;
 
@@ -208,7 +218,9 @@ export default function AttendanceChart({
                 <select
                   aria-label="Order"
                   value={order}
-                  onChange={(event) => setOrder(event.target.value as typeof order)}
+                  onChange={(event) =>
+                    setOrder(event.target.value as typeof order)
+                  }
                   className={`${controlClass} w-auto!`}
                 >
                   <option value="high">Highest first</option>
@@ -236,7 +248,12 @@ export default function AttendanceChart({
             points={points}
             type={type}
             ticks={ticks}
-            format={isRate ? (value) => (ticks.includes(value) ? tickFormat(value) : format(value)) : format}
+            format={
+              isRate
+                ? (value) =>
+                    ticks.includes(value) ? tickFormat(value) : format(value)
+                : format
+            }
             summary={`${heading}, ${points.length} values. Use the arrow keys to read each one, or open the table below.`}
           />
           <div className="mt-3 space-y-1 text-sm text-zinc-600 dark:text-zinc-400">
@@ -249,11 +266,11 @@ export default function AttendanceChart({
                 these dates.
               </p>
             )}
-            {(groupBy === "teacher" || query.teacherId) && (
+            {(groupBy === "teacher" || query.teacherId || isTeacher) && (
               <p>
-                Attendance is taken once a day, so a teacher&apos;s figure covers
-                the full days of every student in their classes. Students with
-                several teachers count for each one.
+                Attendance is taken once a day, so a teacher&apos;s figure
+                covers the full days of every student in their classes. Students
+                with several teachers count for each one.
               </p>
             )}
           </div>
@@ -270,8 +287,12 @@ export default function AttendanceChart({
               <table className="w-full text-left">
                 <thead className="sticky top-0 bg-white dark:bg-zinc-950">
                   <tr>
-                    <th className="py-2 pr-4 font-medium">{groupings[groupBy]}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{label}</th>
+                    <th className="py-2 pr-4 font-medium">
+                      {groupings[groupBy]}
+                    </th>
+                    <th className="py-2 pr-4 text-right font-medium">
+                      {label}
+                    </th>
                     <th className="py-2 font-medium">Based on</th>
                   </tr>
                 </thead>
@@ -372,7 +393,7 @@ export default function AttendanceChart({
             }
             className={controlClass}
           >
-            <option value="">All schools</option>
+            {canSeeAllSchools && <option value="">All schools</option>}
             {schools.map((school) => (
               <option key={school.school_id} value={school.school_id}>
                 {school.school_name}
@@ -394,23 +415,25 @@ export default function AttendanceChart({
             ))}
           </select>
         </Field>
-        <Field label="Teacher">
-          <select
-            value={query.teacherId}
-            disabled={!query.schoolId}
-            onChange={(event) => change({ teacherId: event.target.value })}
-            className={controlClass}
-          >
-            <option value="">
-              {query.schoolId ? "All teachers" : "Choose a school first"}
-            </option>
-            {schoolTeachers.map((teacher) => (
-              <option key={teacher.teacher_id} value={teacher.teacher_id}>
-                {teacher.name}
+        {!isTeacher && (
+          <Field label="Teacher">
+            <select
+              value={query.teacherId}
+              disabled={!query.schoolId}
+              onChange={(event) => change({ teacherId: event.target.value })}
+              className={controlClass}
+            >
+              <option value="">
+                {query.schoolId ? "All teachers" : "Choose a school first"}
               </option>
-            ))}
-          </select>
-        </Field>
+              {schoolTeachers.map((teacher) => (
+                <option key={teacher.teacher_id} value={teacher.teacher_id}>
+                  {teacher.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
       </div>
 
       <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
@@ -452,7 +475,10 @@ export default function AttendanceChart({
             ))}
           </div>
         </fieldset>
-        <p role="status" className="h-10 content-center text-sm text-zinc-600 dark:text-zinc-400">
+        <p
+          role="status"
+          className="h-10 content-center text-sm text-zinc-600 dark:text-zinc-400"
+        >
           {isIncomplete
             ? `Choose dates from ${earliest} on.`
             : isPending

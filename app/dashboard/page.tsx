@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser } from "../lib/session";
-import { forms } from "./forms";
+import { setupMessage } from "./allowed";
+import { canAdd, forms } from "./forms";
 import HomeSummary from "./home-summary";
 
 export const metadata: Metadata = {
@@ -11,6 +12,10 @@ export const metadata: Metadata = {
 
 async function HomeContent() {
   const user = await requireUser();
+  const message = setupMessage(user);
+  const addable = Object.entries(forms).filter(
+    ([name]) => !message && canAdd(user, name),
+  );
 
   return (
     <>
@@ -18,30 +23,38 @@ async function HomeContent() {
         Welcome, {user.username}
       </h1>
       <Suspense fallback={<p className="mt-8">Loading totals…</p>}>
-        <HomeSummary />
+        {message ? (
+          <p className="mt-8">{message}</p>
+        ) : (
+          <HomeSummary user={user} />
+        )}
       </Suspense>
-      <section className="mt-10">
-        <h2 className="mb-4 text-xl font-semibold">Add records</h2>
-        <nav aria-label="Add records" className="flex flex-wrap gap-2">
-          {Object.entries(forms).map(([name, form]) => (
-            <Link
-              key={name}
-              href={`/dashboard/add/${name}`}
-              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-900"
-            >
-              {form.title}
-            </Link>
-          ))}
-        </nav>
-        <p className="mt-6 text-sm">
-          <Link
-            href="/dashboard/tables"
-            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-          >
-            View all database tables
-          </Link>
-        </p>
-      </section>
+      {addable.length > 0 && (
+        <section className="mt-10">
+          <h2 className="mb-4 text-xl font-semibold">Add records</h2>
+          <nav aria-label="Add records" className="flex flex-wrap gap-2">
+            {addable.map(([name, form]) => (
+              <Link
+                key={name}
+                href={`/dashboard/add/${name}`}
+                className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-900"
+              >
+                {form.title}
+              </Link>
+            ))}
+          </nav>
+          {user.group === "admin" && (
+            <p className="mt-6 text-sm">
+              <Link
+                href="/dashboard/tables"
+                className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+              >
+                View all database tables
+              </Link>
+            </p>
+          )}
+        </section>
+      )}
     </>
   );
 }

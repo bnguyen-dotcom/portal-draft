@@ -2,12 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { Permission } from "../lib/permissions";
 
-const tabs = [
+type Tab = {
+  label: string;
+  href: string;
+  sections: string[];
+  permission?: Permission;
+  adminOnly?: boolean;
+};
+
+const tabs: Tab[] = [
   { label: "Home", href: "/dashboard", sections: [] },
   {
     label: "Students",
     href: "/dashboard/students",
+    permission: "students",
     sections: [
       "/dashboard/students",
       "/dashboard/add/students",
@@ -18,26 +28,44 @@ const tabs = [
   {
     label: "Schools",
     href: "/dashboard/schools",
+    permission: "schools",
     sections: ["/dashboard/schools", "/dashboard/add/schools"],
   },
   {
     label: "Attendance",
     href: "/dashboard/attendance",
+    permission: "attendance",
     sections: ["/dashboard/attendance"],
+  },
+  {
+    label: "Users",
+    href: "/dashboard/users",
+    adminOnly: true,
+    sections: ["/dashboard/users"],
   },
 ];
 
-/** The tab bar without a highlighted tab, shown until the URL is known. */
-export function TabBar({ pathname }: { pathname?: string }) {
+/** The pages this person can open. Each page checks again for itself. */
+export default function Tabs({
+  permissions,
+  isAdmin,
+}: {
+  permissions: Permission[];
+  isAdmin: boolean;
+}) {
+  const pathname = usePathname();
+  const allowed = tabs.filter(({ permission, adminOnly }) =>
+    adminOnly ? isAdmin : !permission || permissions.includes(permission),
+  );
   return (
     <nav aria-label="Main" className="mx-auto max-w-5xl overflow-x-auto">
       <ul className="flex gap-1">
-        {tabs.map(({ label, href, sections }) => {
+        {allowed.map(({ label, href, sections }) => {
           const isActive =
             pathname === href ||
             sections.some(
               (section) =>
-                pathname === section || pathname?.startsWith(`${section}/`),
+                pathname === section || pathname.startsWith(`${section}/`),
             );
           return (
             <li key={href}>
@@ -60,8 +88,4 @@ export function TabBar({ pathname }: { pathname?: string }) {
       </ul>
     </nav>
   );
-}
-
-export default function Tabs() {
-  return <TabBar pathname={usePathname()} />;
 }

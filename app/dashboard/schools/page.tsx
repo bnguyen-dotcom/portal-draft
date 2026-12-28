@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { visibleSchools } from "../../lib/access";
 import { query } from "../../lib/db";
-import { requireUser } from "../../lib/session";
+import { can, requireUser } from "../../lib/session";
+import Allowed, { NoAccess } from "../allowed";
 import { formatGrades } from "./format-grades";
 
 export const metadata: Metadata = {
@@ -20,9 +22,11 @@ type SchoolRow = {
 };
 
 async function Schools() {
-  await requireUser();
+  const user = await requireUser();
+  if (!can(user, "schools")) return <NoAccess />;
 
   // Each student counts once, at the school of their latest enrollment.
+  const params: unknown[] = [];
   const result = await query<SchoolRow>(
     `SELECT sc.*, coalesce(c.students, 0) AS students
      FROM public.schools sc
@@ -32,7 +36,9 @@ async function Schools() {
          ORDER BY student_uuid, entry_date DESC, enrollment_id
        ) latest GROUP BY school_id
      ) c USING (school_id)
+     WHERE ${visibleSchools(user, "sc.school_id", params)}
      ORDER BY sc.school_name, sc.school_id`,
+    params,
   ).catch((error: Error) => {
     console.error("Loading schools failed:", error.message);
     return null;
@@ -98,12 +104,14 @@ export default function SchoolsPage() {
       <div className="mx-auto w-full max-w-5xl">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-semibold tracking-tight">Schools</h1>
-          <Link
-            href="/dashboard/add/schools"
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          >
-            Add school
-          </Link>
+          <Allowed permission="edit_schools">
+            <Link
+              href="/dashboard/add/schools"
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              Add school
+            </Link>
+          </Allowed>
         </div>
         <Suspense fallback={<p>Loading schools…</p>}>
           <Schools />

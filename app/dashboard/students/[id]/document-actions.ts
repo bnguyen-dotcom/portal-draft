@@ -2,24 +2,28 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { canSeeStudent, logAccess } from "../../../lib/access";
 import { query } from "../../../lib/db";
-import { createUpload, deleteFile, getUploadedFile } from "../../../lib/documents";
-import { requireUser } from "../../../lib/session";
+import {
+  createUpload,
+  deleteFile,
+  getUploadedFile,
+} from "../../../lib/documents";
+import { can, requireUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
 
-// Actions can be called directly, so each one checks the session itself.
+// Actions can be called directly, so each one checks permission itself.
+async function getEditor(studentId: string) {
+  const user = await requireUser();
+  const isAllowed =
+    can(user, "edit_documents") && (await canSeeStudent(user, studentId));
+  return isAllowed ? user : null;
+}
 
 /** Step 1: returns a short-lived form the browser uses to upload to S3. */
 export async function startUpload(studentId: string, contentType: string) {
-  await requireUser();
-  if (!isUuid(studentId)) return null;
-
   try {
-    const { rows } = await query(
-      "SELECT 1 FROM public.students WHERE id = $1",
-      [studentId],
-    );
-    if (rows.length === 0) return null;
+    if (!(await getEditor(studentId))) return null;
 
     const documentId = randomUUID();
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(contentType)
@@ -39,8 +43,7 @@ export async function finishUpload(
   documentId: string,
   fileName: string,
 ) {
-  const user = await requireUser();
-  if (!isUuid(studentId) || !isUuid(documentId)) return false;
+  if (!isUuid(documentId)) return false;
 
   const name =
     String(fileName)
@@ -48,6 +51,8 @@ export async function finishUpload(
       .trim()
       .slice(-200) || "document";
   try {
+    const user = await getEditor(studentId);
+    if (!user) return false;
     const file = await getUploadedFile(studentId, documentId);
     const { rows } = await query(
       `INSERT INTO public.student_documents (document_id, district_id,
@@ -57,6 +62,7 @@ export async function finishUpload(
       [documentId, studentId, name, file.contentType, file.size, user.username],
     );
     if (rows.length === 0) return false;
+    await logAccess(user, "Uploaded document", { studentId, detail: name });
   } catch (error) {
     console.error("Finishing an upload failed:", (error as Error).name);
     return false;
@@ -67,24 +73,28 @@ export async function finishUpload(
 }
 
 export async function deleteDocument(documentId: string) {
-  await requireUser();
   if (!isUuid(documentId)) return false;
 
   let studentId: string;
   try {
-    const { rows } = await query<{ student_uuid: string }>(
-      "SELECT student_uuid FROM public.student_documents WHERE document_id = $1",
+    const { rows } = await query<{ student_uuid: string; file_name: string }>(
+      "SELECT student_uuid, file_name FROM public.student_documents WHERE document_id = $1",
       [documentId],
     );
     if (rows.length === 0) return false;
     studentId = rows[0].student_uuid;
+    const user = await getEditor(studentId);
+    if (!user) return false;
 
     // The file goes first: if that fails, it stays listed and can be retried.
     await deleteFile(studentId, documentId);
-    await query(
-      "DELETE FROM public.student_documents WHERE document_id = $1",
-      [documentId],
-    );
+    await query("DELETE FROM public.student_documents WHERE document_id = $1", [
+      documentId,
+    ]);
+    await logAccess(user, "Deleted document", {
+      studentId,
+      detail: rows[0].file_name,
+    });
   } catch (error) {
     console.error("Deleting a document failed:", (error as Error).name);
     return false;

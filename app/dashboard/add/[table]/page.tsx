@@ -1,28 +1,37 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { visibleSchools } from "../../../lib/access";
 import { query } from "../../../lib/db";
-import { getUser } from "../../../lib/session";
+import { requireUser, type User } from "../../../lib/session";
 import { addRecord } from "../../actions";
-import { forms, type Field } from "../../forms";
+import { NoAccess } from "../../allowed";
+import { canAdd, forms, type Field } from "../../forms";
 import RecordForm, { type Option } from "../../record-form";
 
 export const metadata: Metadata = {
   title: "Add record | Portal",
 };
 
-const optionQueries: Record<NonNullable<Field["source"]>, string> = {
-  districts: `SELECT district_id AS value, district_name AS label
-    FROM public.districts ORDER BY district_name`,
-  schools: `SELECT s.school_id AS value,
+/** Each query is given a condition for the schools (s) someone can see. */
+const optionQueries: Record<
+  NonNullable<Field["source"]>,
+  (condition: string) => string
+> = {
+  districts: (condition) => `SELECT district_id AS value, district_name AS label
+    FROM public.districts d WHERE ${condition === "TRUE"} OR EXISTS (
+      SELECT 1 FROM public.schools s
+      WHERE s.district_id = d.district_id AND ${condition})
+    ORDER BY district_name`,
+  schools: (condition) => `SELECT s.school_id AS value,
       s.school_name || ' (' || d.district_name || ')' AS label
     FROM public.schools s JOIN public.districts d USING (district_id)
-    ORDER BY s.school_name`,
+    WHERE ${condition} ORDER BY s.school_name`,
 };
 
 /** Loads the choices for every select, keyed by field name. */
-async function loadOptions(fields: Field[]) {
+async function loadOptions(user: User, fields: Field[]) {
   const options: Record<string, Option[]> = {};
   for (const field of fields) {
     if (field.options) {
@@ -31,8 +40,11 @@ async function loadOptions(fields: Field[]) {
         label: value,
       }));
     } else if (field.source) {
+      const params: unknown[] = [];
+      const condition = visibleSchools(user, "s.school_id", params);
       const { rows } = await query<Option>(
-        optionQueries[field.source],
+        optionQueries[field.source](condition),
+        params,
       );
       options[field.name] = rows;
     }
@@ -43,14 +55,14 @@ async function loadOptions(fields: Field[]) {
 async function AddRecord({
   params,
 }: Pick<PageProps<"/dashboard/add/[table]">, "params">) {
-  const user = await getUser();
-  if (!user) redirect("/");
+  const user = await requireUser();
 
   const { table } = await params;
   if (!Object.hasOwn(forms, table)) notFound();
+  if (!canAdd(user, table)) return <NoAccess />;
   const form = forms[table];
 
-  const options = await loadOptions(form.fields).catch(
+  const options = await loadOptions(user, form.fields).catch(
     (error: { code?: string }) => {
       console.error("Loading form choices failed:", error.code ?? error);
       return null;

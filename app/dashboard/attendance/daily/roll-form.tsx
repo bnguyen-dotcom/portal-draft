@@ -9,6 +9,7 @@ import {
   PERIODS,
 } from "../../../lib/attendance-kinds";
 import { saveRoll, type RollEntry } from "../actions";
+import { submitTo } from "../../../submit-form";
 
 export type RollStudent = {
   id: string;
@@ -61,7 +62,7 @@ export default function RollForm({
     );
 
   return (
-    <form action={action}>
+    <form onSubmit={submitTo(action)}>
       <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-950">
         {students.map((student, index) => {
           const { kind, reason, periods } = entries[index];

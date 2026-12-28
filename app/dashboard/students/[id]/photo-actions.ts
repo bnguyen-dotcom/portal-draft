@@ -2,14 +2,23 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { canSeeStudent, logAccess } from "../../../lib/access";
 import { query } from "../../../lib/db";
 import {
   checkPhotoExists,
   createPhotoUpload,
   deletePhotoFile,
 } from "../../../lib/photos";
-import { requireUser } from "../../../lib/session";
+import { can, requireUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
+
+// Actions can be called directly, so each one checks permission itself.
+async function getEditor(studentId: string) {
+  const user = await requireUser();
+  const isAllowed =
+    can(user, "edit_students") && (await canSeeStudent(user, studentId));
+  return isAllowed ? user : null;
+}
 
 async function getPhotoId(studentId: string) {
   const { rows } = await query<{ photo_id: string }>(
@@ -21,15 +30,8 @@ async function getPhotoId(studentId: string) {
 
 /** Step 1: returns a short-lived form the browser uses to upload to S3. */
 export async function startPhotoUpload(studentId: string) {
-  await requireUser();
-  if (!isUuid(studentId)) return null;
-
   try {
-    const { rows } = await query(
-      "SELECT 1 FROM public.students WHERE id = $1",
-      [studentId],
-    );
-    if (rows.length === 0) return null;
+    if (!(await getEditor(studentId))) return null;
 
     const photoId = randomUUID();
     const { url, fields } = await createPhotoUpload(studentId, photoId);
@@ -42,10 +44,11 @@ export async function startPhotoUpload(studentId: string) {
 
 /** Step 2: once the photo is in S3, makes it the student's photo. */
 export async function finishPhotoUpload(studentId: string, photoId: string) {
-  const user = await requireUser();
-  if (!isUuid(studentId) || !isUuid(photoId)) return false;
+  if (!isUuid(photoId)) return false;
 
   try {
+    const user = await getEditor(studentId);
+    if (!user) return false;
     await checkPhotoExists(studentId, photoId);
     const oldPhotoId = await getPhotoId(studentId);
     await query(
@@ -62,6 +65,7 @@ export async function finishPhotoUpload(studentId: string, photoId: string) {
         console.error("Deleting an old photo failed:", error.name),
       );
     }
+    await logAccess(user, "Changed photo", { studentId });
   } catch (error) {
     console.error("Saving a photo failed:", (error as Error).name);
     return false;
@@ -72,10 +76,9 @@ export async function finishPhotoUpload(studentId: string, photoId: string) {
 }
 
 export async function removePhoto(studentId: string) {
-  await requireUser();
-  if (!isUuid(studentId)) return false;
-
   try {
+    const user = await getEditor(studentId);
+    if (!user) return false;
     const photoId = await getPhotoId(studentId);
     if (photoId) {
       await deletePhotoFile(studentId, photoId);
@@ -84,6 +87,7 @@ export async function removePhoto(studentId: string) {
          WHERE student_uuid = $1 AND photo_id = $2`,
         [studentId, photoId],
       );
+      await logAccess(user, "Removed photo", { studentId });
     }
   } catch (error) {
     console.error("Removing a photo failed:", (error as Error).name);

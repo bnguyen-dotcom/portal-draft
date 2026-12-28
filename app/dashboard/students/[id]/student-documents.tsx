@@ -19,8 +19,10 @@ function formatSize(bytes: number) {
 /** Lists a student's files. Check the session before rendering it. */
 export default async function StudentDocuments({
   studentId,
+  canEdit,
 }: {
   studentId: string;
+  canEdit: boolean;
 }) {
   const result = await query<StudentDocument>(
     `SELECT document_id, file_name, size_bytes, uploaded_by,
@@ -62,14 +64,18 @@ export default async function StudentDocuments({
                 {document.uploaded_on} by {document.uploaded_by}
               </p>
             </div>
-            <DeleteDocumentButton
-              documentId={document.document_id}
-              fileName={document.file_name}
-            />
+            {canEdit && (
+              <DeleteDocumentButton
+                documentId={document.document_id}
+                fileName={document.file_name}
+              />
+            )}
           </li>
         ))}
       </ul>
-      <DocumentUpload studentId={studentId} maxMegabytes={MAX_FILE_MB} />
+      {canEdit && (
+        <DocumentUpload studentId={studentId} maxMegabytes={MAX_FILE_MB} />
+      )}
     </>
   );
 }

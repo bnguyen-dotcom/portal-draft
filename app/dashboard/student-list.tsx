@@ -1,11 +1,15 @@
 import Form from "next/form";
 import Link from "next/link";
+import { visibleStudents } from "../lib/access";
 import { query } from "../lib/db";
 import { getPhotoUrls } from "../lib/photos";
+import type { User } from "../lib/session";
 import {
   filterLabels,
   filterNames,
+  filtersFor,
   loadFilterOptions,
+  type FilterName,
   type FilterOptions,
   type Filters,
 } from "./student-filters";
@@ -30,7 +34,9 @@ const latestEnrollment = (column: "school_id" | "grade_level") =>
     WHERE en.student_uuid = s.id
     ORDER BY en.entry_date DESC, en.enrollment_id LIMIT 1)`;
 
+/** Finds the students this person may see that match a search and filters. */
 export async function loadStudents(
+  user: User,
   search: string,
   filters: Filters,
   requestedPage: number,
@@ -46,6 +52,7 @@ export async function loadStudents(
   const conditions = [
     `concat_ws(' ', s.first_name, s.middle_name, s.last_name,
       s.preferred_name, s.student_id, s.local_id) ILIKE ALL ($1::text[])`,
+    visibleStudents(user, "s.id", params),
   ];
 
   const filterColumns = {
@@ -97,16 +104,20 @@ export function listHref(search: string, filters: Filters, page?: number) {
     pathname: "/dashboard/students",
     query: {
       ...(search && { q: search }),
-      ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)),
+      ...Object.fromEntries(
+        Object.entries(filters).filter(([, value]) => value),
+      ),
       ...(page && { page }),
     },
   };
 }
 
 function FilterMenu({
+  names,
   filters,
   options,
 }: {
+  names: readonly FilterName[];
   filters: Filters;
   options: FilterOptions;
 }) {
@@ -137,8 +148,11 @@ function FilterMenu({
         )}
       </summary>
       <div className="absolute right-0 z-10 mt-2 flex w-72 flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-lg dark:border-zinc-700 dark:bg-zinc-950">
-        {filterNames.map((name) => (
-          <label key={name} className="flex flex-col gap-1.5 text-sm font-medium">
+        {names.map((name) => (
+          <label
+            key={name}
+            className="flex flex-col gap-1.5 text-sm font-medium"
+          >
             {filterLabels[name]}
             <select
               name={name}
@@ -254,17 +268,19 @@ export function StudentTable({
 }
 
 export default async function StudentList({
+  user,
   search,
   filters,
   page: requestedPage,
 }: {
+  user: User;
   search: string;
   filters: Filters;
   page: number;
 }) {
   const data = await Promise.all([
-    loadStudents(search, filters, requestedPage),
-    loadFilterOptions(),
+    loadStudents(user, search, filters, requestedPage),
+    loadFilterOptions(user),
   ]).catch((error: Error) => {
     console.error("Loading students failed:", error.message);
     return null;
@@ -310,7 +326,11 @@ export default async function StudentList({
         >
           Search
         </button>
-        <FilterMenu filters={filters} options={options} />
+        <FilterMenu
+          names={filtersFor(user)}
+          filters={filters}
+          options={options}
+        />
         {isNarrowed && (
           <Link
             href="/dashboard/students"
