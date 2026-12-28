@@ -1,14 +1,9 @@
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 import { canSeeStudent, logAccess } from "../../../../lib/access";
 import { today } from "../../../../lib/school-calendar";
 import { can, getUser } from "../../../../lib/session";
+import { message, sendPdf } from "../student-pdf";
 import { buildTranscript } from "./transcript";
-
-const message = (text: string, status: number) =>
-  new NextResponse(text, {
-    status,
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
-  });
 
 /** Downloads a student's unofficial transcript as a PDF. */
 export async function GET(
@@ -29,14 +24,7 @@ export async function GET(
     await logAccess(user, "Downloaded unofficial transcript", {
       studentId: id,
     });
-    return new NextResponse(pdf as BodyInit, {
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="unofficial-transcript-${day}.pdf"`,
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    return sendPdf(pdf, `unofficial-transcript-${day}`);
   } catch (error) {
     console.error(
       "Building a transcript failed:",

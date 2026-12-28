@@ -1,6 +1,6 @@
 import { query } from "../../../../lib/db";
-import { createPdf } from "../../../../lib/pdf";
 import { letter, summarizeCredits } from "../grades";
+import { startStudentPdf } from "../student-pdf";
 
 type TranscriptClass = {
   school_year: string;
@@ -30,25 +30,15 @@ const earned = ({ credits, final_grade }: TranscriptClass) =>
  * high school classes. Check access before calling it.
  */
 export async function buildTranscript(id: string, today: string) {
-  const [students, { rows: classes }] = await Promise.all([
-    query<{
-      name: string;
-      local_id: string | null;
-      status: string;
-      district_name: string;
-      state_code: string | null;
-      school: string | null;
-    }>(
-      `SELECT concat_ws(' ', s.first_name, s.middle_name, s.last_name) AS name,
-         s.local_id, s.status, d.district_name, d.state_code, (
-           SELECT concat_ws(', ', sc.school_name, sc.city, sc.state)
-             || ' · Grade ' || e.grade_level
-           FROM public.enrollments e JOIN public.schools sc USING (school_id)
-           WHERE e.student_uuid = s.id
-           ORDER BY e.entry_date DESC, e.enrollment_id LIMIT 1
-         ) AS school
-       FROM public.students s JOIN public.districts d USING (district_id)
-       WHERE s.id = $1`,
+  const [{ rows: places }, { rows: classes }] = await Promise.all([
+    query<{ line: string }>(
+      `SELECT concat_ws(', ', sc.school_name, sc.city, sc.state)
+         || ' · Grade ' || e.grade_level || ' · ' || s.status AS line
+       FROM public.enrollments e
+       JOIN public.schools sc USING (school_id)
+       JOIN public.students s ON s.id = e.student_uuid
+       WHERE e.student_uuid = $1
+       ORDER BY e.entry_date DESC, e.enrollment_id LIMIT 1`,
       [id],
     ),
     // Only high school classes have credits.
@@ -72,23 +62,16 @@ export async function buildTranscript(id: string, today: string) {
       [id],
     ),
   ]);
-  const student = students.rows[0];
-  if (!student || classes.length === 0) return null;
+  if (classes.length === 0) return null;
 
-  // No county has code 99, so the sample data uses it.
-  const isSample = student.state_code?.startsWith("99");
-  const pdf = await createPdf({
+  const pdf = await startStudentPdf(id, {
     title: "Unofficial Transcript",
-    subtitle: [
-      student.local_id
-        ? `${student.name} · Student number ${student.local_id}`
-        : student.name,
-      `${student.school ?? "Not enrolled"} · ${student.status}`,
-      student.district_name,
-    ],
-    footer: `UNOFFICIAL${isSample ? " · SAMPLE DATA" : ""} · Confidential student information · Made ${today}`,
+    lines: places.map(({ line }) => line),
+    today,
+    label: "UNOFFICIAL",
     watermark: "UNOFFICIAL",
   });
+  if (!pdf) return null;
   const right = "right" as const;
   const center = "center" as const;
 

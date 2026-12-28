@@ -118,6 +118,22 @@ function Schedule({ classes }: { classes: StudentClass[] }) {
   );
 }
 
+const DownloadLink = ({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) => (
+  // Not a <Link>, because it's a file rather than a page.
+  <a
+    href={href}
+    className="mt-4 inline-flex h-10 items-center rounded-lg border border-zinc-300 px-4 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:hover:bg-zinc-900"
+  >
+    {children}
+  </a>
+);
+
 function Credits({ label, classes }: { label: string; classes: GradedClass[] }) {
   const summary = summarizeCredits(classes);
   if (!summary) return null;
@@ -151,6 +167,8 @@ export default async function StudentClasses({
     ) : (
       item.course_name
     );
+  const reportCard = (year: string) =>
+    `/dashboard/students/${studentId}/report-card?year=${year}`;
   const data = await loadClasses(studentId, user).catch((error: Error) => {
     console.error("Loading classes failed:", error.message);
     return null;
@@ -205,14 +223,18 @@ export default async function StudentClasses({
         ) : (
           <p>No grades for this school year.</p>
         )}
-        {can(user, "transcripts") && classes.some((item) => item.credits) && (
-          <a
-            href={`/dashboard/students/${studentId}/transcript`}
-            className="mt-4 inline-flex h-10 items-center rounded-lg border border-zinc-300 px-4 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            Download unofficial transcript
-          </a>
-        )}
+        <div className="flex flex-wrap gap-3">
+          {can(user, "report_cards") && currentClasses.length > 0 && (
+            <DownloadLink href={reportCard(current!.school_year)}>
+              Download report card
+            </DownloadLink>
+          )}
+          {can(user, "transcripts") && classes.some((item) => item.credits) && (
+            <DownloadLink href={`/dashboard/students/${studentId}/transcript`}>
+              Download unofficial transcript
+            </DownloadLink>
+          )}
+        </div>
       </Card>
 
       <Card title="History">
@@ -250,6 +272,11 @@ export default async function StudentClasses({
                     />
                   ) : (
                     <p className="text-sm">No grades recorded.</p>
+                  )}
+                  {can(user, "report_cards") && yearClasses.length > 0 && (
+                    <DownloadLink href={reportCard(year.school_year)}>
+                      Download {year.school_year} report card
+                    </DownloadLink>
                   )}
                 </div>
               </details>
