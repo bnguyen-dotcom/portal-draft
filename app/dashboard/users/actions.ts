@@ -9,6 +9,7 @@ import {
 import { logAccess } from "../../lib/access";
 import { query } from "../../lib/db";
 import {
+  editableGroups,
   groups,
   isAvailable,
   isGroup,
@@ -17,6 +18,7 @@ import {
 } from "../../lib/permissions";
 import { getUser } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
+import { type FamilyChoice, loadFamilyChoices } from "./data";
 
 export type SaveState = { message: string; isError: boolean } | null;
 
@@ -30,8 +32,28 @@ async function requireAdmin() {
   return user;
 }
 
-/** Reads the group, schools and classes from a form, or returns a message. */
-async function readAccess(formData: FormData) {
+/** Finds students or guardians to link an account to. */
+export async function searchFamily(
+  group: "student" | "parent",
+  text: string,
+): Promise<FamilyChoice[] | null> {
+  await requireAdmin();
+  const words = String(text).slice(0, 100).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return loadFamilyChoices(group === "student" ? group : "parent", {
+    words,
+  }).catch((error: { code?: string }) => {
+    console.error("Searching families failed:", error.code ?? "no code");
+    return null;
+  });
+}
+
+/**
+ * Reads the group and what it covers from a form, or returns a message. An
+ * account keeps the guardians it's `linked` to even if they can no longer view
+ * records, so that an admin can still save other changes.
+ */
+async function readAccess(formData: FormData, linked: string[] = []) {
   const group = formData.get("group");
   if (!isGroup(group)) return "Choose a group.";
   const schoolIds =
@@ -42,25 +64,57 @@ async function readAccess(formData: FormData) {
     group === "teacher"
       ? [...new Set(formData.getAll("teachers").map(String))]
       : [];
+  const studentIds =
+    group === "student"
+      ? [...new Set(formData.getAll("students").map(String))]
+      : [];
+  const guardianIds =
+    group === "parent"
+      ? [...new Set(formData.getAll("guardians").map(String))]
+      : [];
+  if (group === "student" && studentIds.length !== 1) {
+    return "Choose the student this account belongs to.";
+  }
+  if (group === "parent" && guardianIds.length === 0) {
+    return "Choose at least one child.";
+  }
   if (group === "office" && schoolIds.length === 0) {
     return "Choose at least one school.";
   }
   if (group === "teacher" && teacherIds.length === 0) {
     return "Choose the teacher whose classes they teach.";
   }
-  if (!teacherIds.every(isUuid)) return "That request isn't valid.";
-  const { rows } = await query<{ schools: number; teachers: number }>(
+  if (![...teacherIds, ...studentIds].every(isUuid)) {
+    return "That request isn't valid.";
+  }
+  const newGuardians = guardianIds.filter((id) => !linked.includes(id));
+  const { rows } = await query<{
+    schools: number;
+    teachers: number;
+    students: number;
+    guardians: number;
+  }>(
     `SELECT (SELECT count(*)::int FROM public.schools
          WHERE school_id = ANY ($1::text[])) AS schools,
        (SELECT count(DISTINCT school_id)::int FROM public.teachers
-         WHERE teacher_id = ANY ($2::uuid[])) AS teachers`,
-    [schoolIds, teacherIds],
+         WHERE teacher_id = ANY ($2::uuid[])) AS teachers,
+       (SELECT count(*)::int FROM public.students
+         WHERE id = ANY ($3::uuid[])) AS students,
+       (SELECT count(*)::int FROM public.guardians
+         WHERE guardian_id = ANY ($4::text[]) AND can_view_records) AS guardians`,
+    [schoolIds, teacherIds, studentIds, newGuardians],
   );
   if (rows[0].schools !== schoolIds.length) return "That school doesn't exist.";
   if (rows[0].teachers !== teacherIds.length) {
     return "Choose only one teacher for each school.";
   }
-  return { group, schoolIds, teacherIds };
+  if (rows[0].students !== studentIds.length) {
+    return "That student doesn't exist.";
+  }
+  if (rows[0].guardians !== newGuardians.length) {
+    return "That guardian isn't allowed to view the student's records.";
+  }
+  return { group, schoolIds, teacherIds, studentIds, guardianIds };
 }
 
 /** Saves someone's group, schools, exceptions and whether they can sign in. */
@@ -75,9 +129,13 @@ export async function savePerson(
   if (id === admin.id) return failed("You can't change your own access.");
 
   try {
-    const access = await readAccess(formData);
+    const current = await query<{ guardian_ids: string[] }>(
+      "SELECT guardian_ids FROM public.portal_users WHERE user_id = $1",
+      [id],
+    );
+    const access = await readAccess(formData, current.rows[0]?.guardian_ids);
     if (typeof access === "string") return failed(access);
-    const { group, schoolIds, teacherIds } = access;
+    const { group, schoolIds, teacherIds, studentIds, guardianIds } = access;
 
     const overrides: Settings = {};
     for (const name of permissionNames) {
@@ -91,7 +149,8 @@ export async function savePerson(
     const { rows } = await query<{ username: string }>(
       `UPDATE public.portal_users SET group_name = $3, school_ids = $4,
          teacher_ids = $5, overrides = $6, is_active = $7,
-         full_name = nullif($8, ''), updated_by = $9, updated_at = now()
+         full_name = nullif($8, ''), updated_by = $9, updated_at = now(),
+         student_ids = $10, guardian_ids = $11
        WHERE user_id = $1 AND updated_at = $2::timestamptz RETURNING username`,
       [
         id,
@@ -105,6 +164,8 @@ export async function savePerson(
           .trim()
           .slice(0, 100),
         admin.username,
+        studentIds,
+        guardianIds,
       ],
     );
     if (rows.length === 0) {
@@ -114,11 +175,13 @@ export async function savePerson(
       ([name, allowed]) => `${allowed ? "+" : "-"}${name}`,
     );
     await logAccess(admin, "Changed user access", {
+      studentId: studentIds[0],
       detail: [
         rows[0].username,
         groups[group].label,
         ...(isActive ? [] : ["access off"]),
         ...schoolIds,
+        ...guardianIds.map((guardianId) => `guardian ${guardianId}`),
         ...exceptions,
       ].join(", "),
     });
@@ -136,7 +199,7 @@ export async function saveGroups(
   formData: FormData,
 ): Promise<SaveState> {
   const admin = await requireAdmin();
-  const rows = (["district", "office", "teacher"] as const).flatMap((group) =>
+  const rows = editableGroups.flatMap((group) =>
     permissionNames
       .filter((name) => isAvailable(group, name))
       .map((name) => ({
@@ -219,8 +282,9 @@ export async function invitePerson(
     if (!id) throw new Error("Cognito didn't return an ID");
     await query(
       `INSERT INTO public.portal_users (user_id, username, full_name, email,
-         group_name, school_ids, teacher_ids, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         group_name, school_ids, teacher_ids, updated_by, student_ids,
+         guardian_ids)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         id,
         User?.Username ?? email,
@@ -230,9 +294,12 @@ export async function invitePerson(
         access.schoolIds,
         access.teacherIds,
         admin.username,
+        access.studentIds,
+        access.guardianIds,
       ],
     );
     await logAccess(admin, "Invited user", {
+      studentId: access.studentIds[0],
       detail: `${email}, ${groups[access.group].label}`,
     });
   } catch (error) {

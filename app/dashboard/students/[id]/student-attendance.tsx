@@ -58,7 +58,7 @@ export default async function StudentAttendance({
   ];
   return (
     <>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 dark:border-zinc-800">
             <tr>

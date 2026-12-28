@@ -4,7 +4,12 @@ import { Suspense } from "react";
 import { requireUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
 import { NoAccess } from "../../allowed";
-import { loadGroupSettings, loadPerson, loadPlaces } from "../data";
+import {
+  loadFamilyChoices,
+  loadGroupSettings,
+  loadPerson,
+  loadPlaces,
+} from "../data";
 import PersonForm from "./person-form";
 
 export const metadata: Metadata = {
@@ -20,7 +25,18 @@ async function Person({
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const data = await Promise.all([
-    loadPerson(id),
+    loadPerson(id).then(
+      async (person) =>
+        person && {
+          ...person,
+          students: await loadFamilyChoices("student", {
+            ids: person.student_ids,
+          }),
+          guardians: await loadFamilyChoices("parent", {
+            ids: person.guardian_ids,
+          }),
+        },
+    ),
     loadGroupSettings(),
     loadPlaces(),
   ]).catch((error: Error) => {

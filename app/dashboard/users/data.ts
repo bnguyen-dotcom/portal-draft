@@ -10,24 +10,35 @@ export type Person = {
   is_active: boolean;
   school_ids: string[];
   teacher_ids: string[];
+  student_ids: string[];
+  guardian_ids: string[];
   overrides: Settings;
   /** When it last changed, to notice if two admins edit at once. */
   version: string;
 };
 
 const columns = `user_id, username, full_name, email, group_name, is_active,
-  school_ids, teacher_ids, overrides, updated_at::text AS version`;
+  school_ids, teacher_ids, student_ids, guardian_ids, overrides, updated_at::text AS version`;
 
 export async function loadPeople() {
   const { rows } = await query<Person & { places: string | null }>(
-    `SELECT ${columns}, (
+    `SELECT ${columns}, CASE WHEN group_name IN ('student', 'parent') THEN (
+       SELECT string_agg(s.first_name || ' ' || s.last_name, ', '
+         ORDER BY s.first_name, s.last_name)
+       FROM public.students s
+       WHERE (group_name = 'student' AND s.id = ANY (student_ids))
+         OR (group_name = 'parent' AND EXISTS (
+           SELECT 1 FROM public.guardians g
+           WHERE g.student_uuid = s.id AND g.can_view_records
+             AND g.guardian_id = ANY (guardian_ids)))
+     ) ELSE (
        SELECT string_agg(DISTINCT s.school_name, ', ' ORDER BY s.school_name)
        FROM public.schools s
        WHERE (group_name = 'office' AND s.school_id = ANY (school_ids))
          OR (group_name = 'teacher' AND s.school_id IN (
            SELECT t.school_id FROM public.teachers t
            WHERE t.teacher_id = ANY (teacher_ids)))
-     ) AS places
+     ) END AS places
      FROM public.portal_users
      ORDER BY lower(coalesce(full_name, username)), user_id`,
   );
@@ -54,6 +65,52 @@ export async function loadGroupSettings() {
 }
 
 export type Choice = { value: string; label: string; place?: string };
+
+/** A student, or a guardian's entry for one student. */
+export type FamilyChoice = Choice & { canView: boolean };
+
+type FamilySearch = { ids: string[] } | { words: string[] };
+
+/**
+ * Finds students, or guardians by their own or their child's name or ID.
+ * Names repeat, so each one comes with the student's ID and school.
+ */
+export async function loadFamilyChoices(
+  group: "student" | "parent",
+  search: FamilySearch,
+) {
+  const school = `(SELECT sc.school_name || ', grade ' || e.grade_level
+    FROM public.enrollments e JOIN public.schools sc USING (school_id)
+    WHERE e.student_uuid = s.id
+    ORDER BY e.entry_date DESC, e.enrollment_id LIMIT 1)`;
+  const choices =
+    group === "student"
+      ? `SELECT s.id::text AS value, s.first_name || ' ' || s.last_name AS label,
+           concat_ws(' · ', 'ID ' || s.student_id, ${school}) AS place,
+           true AS "canView",
+           concat_ws(' ', s.first_name, s.last_name, s.student_id) AS words
+         FROM public.students s`
+      : `SELECT g.guardian_id AS value, g.first_name || ' ' || g.last_name AS label,
+           concat_ws(' · ', concat(lower(coalesce(g.relationship, 'guardian')),
+             ' of ', s.first_name, ' ', s.last_name), 'ID ' || s.student_id,
+             ${school}) AS place,
+           g.can_view_records AS "canView",
+           concat_ws(' ', g.first_name, g.last_name, g.email,
+             s.first_name, s.last_name, s.student_id) AS words
+         FROM public.guardians g JOIN public.students s ON s.id = g.student_uuid`;
+  const { rows } = await query<FamilyChoice>(
+    `SELECT value, label, place, "canView" FROM (${choices}) c
+     WHERE ${
+       "ids" in search
+         ? "value = ANY ($1::text[])"
+         : `NOT EXISTS (SELECT 1 FROM unnest($1::text[]) w
+              WHERE strpos(lower(words), lower(w)) = 0)`
+     }
+     ORDER BY label, place, value LIMIT 20`,
+    ["ids" in search ? search.ids : search.words],
+  );
+  return rows;
+}
 
 export async function loadPlaces() {
   const [schools, teachers] = await Promise.all([

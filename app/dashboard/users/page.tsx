@@ -36,7 +36,7 @@ async function People() {
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 dark:border-zinc-800">
             <tr>
-              {["Person", "Group", "Schools", "Access"].map((heading) => (
+              {["Person", "Group", "Schools or students", "Access"].map((heading) => (
                 <th
                   key={heading}
                   scope="col"

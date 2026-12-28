@@ -3,6 +3,7 @@
 import { Fragment, useActionState, useState } from "react";
 import { SubmitButton } from "../../../form-fields";
 import {
+  editableGroups,
   type Group,
   groupAllows,
   groups,
@@ -16,8 +17,6 @@ import { SaveMessage } from "../access-fields";
 import { saveGroups } from "../actions";
 import { submitTo } from "../../../submit-form";
 
-const editable = ["district", "office", "teacher"] as const;
-
 export default function GroupsForm({
   settings,
 }: {
@@ -27,7 +26,7 @@ export default function GroupsForm({
   const [checked, setChecked] = useState(
     () =>
       new Set(
-        editable.flatMap((group) =>
+        editableGroups.flatMap((group) =>
           permissionNames
             .filter((name) => groupAllows(group, name, settings[group] ?? {}))
             .map((name) => `${group}:${name}`),
@@ -42,7 +41,7 @@ export default function GroupsForm({
       return next;
     });
 
-  const cell = (group: (typeof editable)[number], name: Permission) => {
+  const cell = (group: (typeof editableGroups)[number], name: Permission) => {
     if (!isAvailable(group, name)) {
       return (
         <span className="text-zinc-600 dark:text-zinc-400">
@@ -80,12 +79,12 @@ export default function GroupsForm({
 
   return (
     <form onSubmit={submitTo(action)}>
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="relative overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 dark:border-zinc-800">
             <tr>
               <td className="px-4 py-3" />
-              {editable.map((group) => (
+              {editableGroups.map((group) => (
                 <th
                   key={group}
                   scope="col"
@@ -105,7 +104,7 @@ export default function GroupsForm({
                 <tr className="bg-zinc-50 dark:bg-zinc-900">
                   <th
                     scope="colgroup"
-                    colSpan={4}
+                    colSpan={editableGroups.length + 1}
                     className="px-4 py-2 font-semibold"
                   >
                     {changes ? "Can change" : "Can see"}
@@ -126,7 +125,7 @@ export default function GroupsForm({
                           {permissionDetails(name).hint}
                         </span>
                       </th>
-                      {editable.map((group) => (
+                      {editableGroups.map((group) => (
                         <td key={group} className="px-4 py-3">
                           {cell(group, name)}
                         </td>

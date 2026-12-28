@@ -1,13 +1,16 @@
 import { Suspense } from "react";
 import { logout } from "../actions";
+import { isFamily } from "../lib/permissions";
 import { getUser } from "../lib/session";
 import Tabs from "./tabs";
 
 async function AllowedTabs() {
   const user = await getUser();
+  // The other tabs are about whole schools. Families have everything on Home.
+  const hasTabs = user && !isFamily(user.group);
   return (
     <Tabs
-      permissions={[...(user?.permissions ?? [])]}
+      permissions={hasTabs ? [...user.permissions] : []}
       isAdmin={user?.group === "admin"}
     />
   );

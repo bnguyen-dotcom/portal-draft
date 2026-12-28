@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { type Group, groups } from "../../lib/permissions";
-import type { Choice } from "./data";
+import type { Choice, FamilyChoice } from "./data";
+import FamilyPicker from "./family-picker";
+import PickedList from "./picked-list";
 
 export const controlClass =
   "h-10 w-full rounded-lg border border-zinc-400 bg-white px-2 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 disabled:opacity-60 dark:border-zinc-600 dark:bg-zinc-950";
@@ -54,38 +56,22 @@ function PickList({
           )}
         </select>
       </label>
-      <ul className="flex flex-wrap gap-2">
-        {picked.map((value) => {
-          const choice = choices.find((item) => item.value === value);
-          const text = choice
-            ? [choice.label, choice.place].filter(Boolean).join(" · ")
-            : value;
-          return (
-            <li
-              key={value}
-              className="flex items-center gap-1 rounded-full bg-blue-100 pl-3 text-blue-900 dark:bg-blue-950 dark:text-blue-100"
-            >
-              <input type="hidden" name={name} value={value} />
-              {text}
-              <button
-                type="button"
-                aria-label={`Remove ${text}`}
-                onClick={() =>
-                  setPicked(picked.filter((item) => item !== value))
-                }
-                className="size-8 cursor-pointer rounded-full hover:bg-blue-200 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-blue-900"
-              >
-                ×
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <PickedList
+        name={name}
+        picked={picked.map(
+          (value) =>
+            choices.find((item) => item.value === value) ?? {
+              value,
+              label: value,
+            },
+        )}
+        onRemove={(value) => setPicked(picked.filter((item) => item !== value))}
+      />
     </div>
   );
 }
 
-/** The group menu, plus the schools or classes that group needs. */
+/** The group menu, plus the schools, classes or students that group needs. */
 export default function AccessFields({
   group,
   onGroupChange,
@@ -93,6 +79,8 @@ export default function AccessFields({
   teachers,
   schoolIds = [],
   teacherIds = [],
+  students = [],
+  guardians = [],
 }: {
   group: Group | "";
   onGroupChange: (group: Group) => void;
@@ -100,6 +88,8 @@ export default function AccessFields({
   teachers: Choice[];
   schoolIds?: string[];
   teacherIds?: string[];
+  students?: FamilyChoice[];
+  guardians?: FamilyChoice[];
 }) {
   return (
     <>
@@ -141,6 +131,13 @@ export default function AccessFields({
           label="Teacher in the class schedule"
           choices={teachers}
           initial={teacherIds}
+        />
+      )}
+      {(group === "student" || group === "parent") && (
+        <FamilyPicker
+          key={group}
+          group={group}
+          initial={group === "student" ? students : guardians}
         />
       )}
     </>

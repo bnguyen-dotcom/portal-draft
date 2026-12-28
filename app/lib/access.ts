@@ -18,6 +18,13 @@ export function visibleStudents(user: User, id: string, params: unknown[]) {
         AND vc.teacher_id = ANY ($${params.length}::uuid[])
         AND vc.school_year = (SELECT max(school_year) FROM public.classes))`;
   }
+  if (scope.type === "family") {
+    params.push(scope.studentIds, scope.guardianIds);
+    return `(${id} = ANY ($${params.length - 1}::uuid[]) OR EXISTS (
+      SELECT 1 FROM public.guardians vp
+      WHERE vp.student_uuid = ${id} AND vp.can_view_records
+        AND vp.guardian_id = ANY ($${params.length}::text[])))`;
+  }
   // The student's latest school decides. Someone who has just added a student
   // can also see them until they're enrolled somewhere.
   params.push(scope.schoolIds, user.username);
@@ -43,6 +50,7 @@ export function visibleSchools(user: User, id: string, params: unknown[]) {
     params.push(scope.schoolIds);
     return `${id} = ANY ($${params.length}::text[])`;
   }
+  if (scope.type === "family") return "FALSE";
   params.push(scope.teacherIds);
   return `${id} IN (SELECT school_id FROM public.teachers
     WHERE teacher_id = ANY ($${params.length}::uuid[]))`;

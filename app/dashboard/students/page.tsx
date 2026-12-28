@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { isFamily } from "../../lib/permissions";
 import { can, requireUser } from "../../lib/session";
 import Allowed, { NoAccess } from "../allowed";
 import { readFilters } from "../student-filters";
@@ -14,6 +16,7 @@ async function Students({
   searchParams,
 }: Pick<PageProps<"/dashboard/students">, "searchParams">) {
   const user = await requireUser();
+  if (isFamily(user.group)) redirect("/dashboard");
   if (!can(user, "students")) return <NoAccess />;
 
   const urlParams = await searchParams;

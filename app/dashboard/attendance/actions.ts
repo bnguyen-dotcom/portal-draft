@@ -11,6 +11,7 @@ import {
   PERIODS,
 } from "../../lib/attendance-kinds";
 import { query } from "../../lib/db";
+import { isFamily } from "../../lib/permissions";
 import { today } from "../../lib/school-calendar";
 import { can, getUser } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
@@ -180,7 +181,10 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
 export async function loadChart(input: ChartQuery): Promise<ChartResult> {
   const user = await getUser();
   if (!user) redirect("/");
-  const allowed = can(user, "attendance") && (await restrictChart(user, input));
+  const allowed =
+    !isFamily(user.group) &&
+    can(user, "attendance") &&
+    (await restrictChart(user, input));
   if (!allowed) return { error: "You don't have access to that." };
   return loadChartData(allowed, today());
 }

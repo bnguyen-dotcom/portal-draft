@@ -18,7 +18,8 @@ export const SESSION_COOKIE = "access_token";
 export type Scope =
   | { type: "all" }
   | { type: "schools"; schoolIds: string[] }
-  | { type: "classes"; teacherIds: string[] };
+  | { type: "classes"; teacherIds: string[] }
+  | { type: "family"; studentIds: string[]; guardianIds: string[] };
 
 export type User = {
   id: string;
@@ -51,14 +52,22 @@ const cognitoGroups: Record<string, Group> = {
   Teacher: "teacher",
 };
 
-function getScope(
-  group: Group | null,
-  schoolIds: string[],
-  teacherIds: string[],
-): Scope {
-  if (group === "admin" || group === "district") return { type: "all" };
-  if (group === "teacher") return { type: "classes", teacherIds };
-  return { type: "schools", schoolIds: group ? schoolIds : [] };
+function getScope(group: Group | null, row: UserRow): Scope {
+  switch (group) {
+    case "admin":
+    case "district":
+      return { type: "all" };
+    case "office":
+      return { type: "schools", schoolIds: row.school_ids };
+    case "teacher":
+      return { type: "classes", teacherIds: row.teacher_ids };
+    case "student":
+      return { type: "family", studentIds: row.student_ids, guardianIds: [] };
+    case "parent":
+      return { type: "family", studentIds: [], guardianIds: row.guardian_ids };
+    case null:
+      return { type: "schools", schoolIds: [] };
+  }
 }
 
 type UserRow = {
@@ -67,6 +76,8 @@ type UserRow = {
   is_active: boolean;
   school_ids: string[];
   teacher_ids: string[];
+  student_ids: string[];
+  guardian_ids: string[];
   overrides: Settings;
   updated_by: string | null;
   group_settings: Settings | null;
@@ -121,7 +132,7 @@ export async function loadUser(token: string): Promise<User | null> {
     username,
     group,
     permissions: permissionsFor(group, row.group_settings ?? {}, row.overrides),
-    scope: getScope(group, row.school_ids, row.teacher_ids),
+    scope: getScope(group, row),
   };
 }
 

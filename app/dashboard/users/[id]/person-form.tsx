@@ -13,7 +13,7 @@ import {
 } from "../../../lib/permissions";
 import AccessFields, { controlClass, SaveMessage } from "../access-fields";
 import { savePerson } from "../actions";
-import type { Choice, Person } from "../data";
+import type { Choice, FamilyChoice, Person } from "../data";
 import { submitTo } from "../../../submit-form";
 
 export default function PersonForm({
@@ -22,7 +22,7 @@ export default function PersonForm({
   schools,
   teachers,
 }: {
-  person: Person;
+  person: Person & { students: FamilyChoice[]; guardians: FamilyChoice[] };
   settings: Partial<Record<Group, Settings>>;
   schools: Choice[];
   teachers: Choice[];
@@ -133,6 +133,8 @@ export default function PersonForm({
           teachers={teachers}
           schoolIds={person.school_ids}
           teacherIds={person.teacher_ids}
+          students={person.students}
+          guardians={person.guardians}
         />
       </div>
       {group === "admin" ? (

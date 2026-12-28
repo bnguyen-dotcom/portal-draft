@@ -31,7 +31,8 @@ export default function Allowed(props: {
 export function NoAccess() {
   return (
     <p role="alert">
-      You don&apos;t have access to this. If you need it, ask your portal admin.
+      You don&apos;t have access to this. If you need it, ask your school or portal
+      admin.
     </p>
   );
 }
@@ -44,6 +45,12 @@ export function setupMessage({ group, scope }: User) {
   }
   if (scope.type === "classes" && scope.teacherIds.length === 0) {
     return "An admin still needs to link your account to your classes.";
+  }
+  if (
+    scope.type === "family" &&
+    scope.studentIds.length + scope.guardianIds.length === 0
+  ) {
+    return "The school still needs to link your account to a student.";
   }
   return null;
 }

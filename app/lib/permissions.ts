@@ -4,11 +4,28 @@ export const groups = {
   district: { label: "District staff", sees: "All schools" },
   office: { label: "School office", sees: "Only the schools you choose" },
   teacher: { label: "Teacher", sees: "Only students in their current classes" },
+  student: { label: "Student", sees: "Only their own record" },
+  parent: { label: "Parent", sees: "Only their own children" },
 } as const;
 export type Group = keyof typeof groups;
 
 export const isGroup = (value: unknown): value is Group =>
   typeof value === "string" && Object.hasOwn(groups, value);
+
+/** Every group whose permissions an admin can change. */
+export const editableGroups = [
+  "district",
+  "office",
+  "teacher",
+  "student",
+  "parent",
+] as const satisfies Group[];
+
+const families: Group[] = ["student", "parent"];
+
+/** Families never get pages about a whole school, such as attendance charts. */
+export const isFamily = (group: Group | null) =>
+  group !== null && families.includes(group);
 
 type Details = {
   label: string;
@@ -27,7 +44,7 @@ export const permissions = {
     label: "Students",
     hint: "Name, photo, ID, school, grade, status and enrollments",
     needs: [],
-    defaults: ["district", "office", "teacher"],
+    defaults: ["district", "office", "teacher", ...families],
   },
   personal: {
     label: "Personal details",
@@ -40,18 +57,20 @@ export const permissions = {
     hint: "Names, phone numbers and emails",
     needs: ["students"],
     defaults: ["district", "office", "teacher"],
+    // One parent shouldn't get the other's contact details from here.
+    never: families,
   },
   grades: {
     label: "Classes and grades",
     hint: "Schedule, grades and past years",
     needs: ["students"],
-    defaults: ["district", "office", "teacher"],
+    defaults: ["district", "office", "teacher", ...families],
   },
   attendance: {
     label: "Attendance",
     hint: "Absences and reasons, rates and charts",
     needs: ["students"],
-    defaults: ["district", "office", "teacher"],
+    defaults: ["district", "office", "teacher", ...families],
   },
   documents: {
     label: "Documents",
@@ -64,13 +83,14 @@ export const permissions = {
     hint: "The Schools tab",
     needs: [],
     defaults: ["district", "office"],
+    never: families,
   },
   reports: {
     label: "State reports",
     hint: "PDF reports and the CALPADS file",
     needs: ["students", "attendance"],
     defaults: ["district", "office"],
-    never: ["teacher"],
+    never: ["teacher", ...families],
   },
   edit_students: {
     label: "Students",
@@ -78,7 +98,7 @@ export const permissions = {
     changes: true,
     needs: ["students", "personal", "guardians"],
     defaults: ["office"],
-    never: ["teacher"],
+    never: ["teacher", ...families],
   },
   edit_documents: {
     label: "Documents",
@@ -86,6 +106,7 @@ export const permissions = {
     changes: true,
     needs: ["students", "documents"],
     defaults: ["office"],
+    never: families,
   },
   take_attendance: {
     label: "Daily attendance",
@@ -93,6 +114,7 @@ export const permissions = {
     changes: true,
     needs: ["students", "attendance"],
     defaults: ["office", "teacher"],
+    never: families,
   },
   edit_schools: {
     label: "Schools and state codes",
@@ -100,7 +122,7 @@ export const permissions = {
     changes: true,
     needs: ["schools"],
     defaults: [],
-    never: ["office", "teacher"],
+    never: ["office", "teacher", ...families],
   },
 } satisfies Record<string, Details>;
 export type Permission = keyof typeof permissions;

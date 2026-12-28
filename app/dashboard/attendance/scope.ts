@@ -9,12 +9,14 @@ type Params = Record<string, string | string[] | undefined>;
 /**
  * The schools someone's attendance pages cover, or null for all of them.
  * Teachers only see their own students, so each school comes with the teacher.
+ * Families get none, because these pages are about whole schools.
  */
 export async function loadAllowedSchools({ scope }: User) {
   if (scope.type === "all") return null;
   if (scope.type === "schools") {
     return new Map(scope.schoolIds.map((id) => [id, ""]));
   }
+  if (scope.type === "family") return new Map<string, string>();
   const { rows } = await query<{ school_id: string; teacher_id: string }>(
     `SELECT school_id, teacher_id FROM public.teachers
      WHERE teacher_id = ANY ($1::uuid[])`,

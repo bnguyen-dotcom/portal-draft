@@ -9,6 +9,7 @@ import {
   loadSummaries,
   percent,
 } from "../../lib/attendance";
+import { isFamily } from "../../lib/permissions";
 import { reportingPeriods, schoolMonths } from "../../lib/school-calendar";
 import { can, requireUser, type User } from "../../lib/session";
 import AttendanceChart from "./attendance-chart";
@@ -81,7 +82,7 @@ async function Overview({
   searchParams,
 }: Pick<PageProps<"/dashboard/attendance">, "searchParams">) {
   const user = await requireUser();
-  if (!can(user, "attendance")) return <NoAccess />;
+  if (isFamily(user.group) || !can(user, "attendance")) return <NoAccess />;
 
   const params = await searchParams;
   const data = await loadScope(user, params)

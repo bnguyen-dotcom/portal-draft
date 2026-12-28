@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { canSeeStudent, logAccess } from "../../../lib/access";
-import { can, requireUser } from "../../../lib/session";
+import { isFamily } from "../../../lib/permissions";
+import { can, getUser, requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
 import StudentRecord from "./student-record";
 
@@ -23,18 +24,29 @@ async function ProtectedRecord({
   return <StudentRecord id={id} user={user} />;
 }
 
+async function BackLink() {
+  const user = await getUser();
+  const [href, label] = isFamily(user?.group ?? null)
+    ? ["/dashboard", "Home"]
+    : ["/dashboard/students", "All students"];
+  return (
+    <Link href={href} className="text-sm font-medium hover:underline">
+      ← {label}
+    </Link>
+  );
+}
+
 export default function StudentPage({
   params,
 }: PageProps<"/dashboard/students/[id]">) {
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
       <div className="mx-auto w-full max-w-5xl">
-        <Link
-          href="/dashboard/students"
-          className="mb-6 inline-block text-sm font-medium hover:underline"
-        >
-          ← All students
-        </Link>
+        <div className="mb-6 h-6">
+          <Suspense fallback={null}>
+            <BackLink />
+          </Suspense>
+        </div>
         <Suspense fallback={<p>Loading…</p>}>
           <ProtectedRecord params={params} />
         </Suspense>

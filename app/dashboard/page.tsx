@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { isFamily } from "../lib/permissions";
 import { requireUser } from "../lib/session";
 import { setupMessage } from "./allowed";
+import FamilyHome from "./family-home";
 import { canAdd, forms } from "./forms";
 import HomeSummary from "./home-summary";
 
@@ -13,6 +15,7 @@ export const metadata: Metadata = {
 async function HomeContent() {
   const user = await requireUser();
   const message = setupMessage(user);
+  if (!message && isFamily(user.group)) return <FamilyHome user={user} />;
   const addable = Object.entries(forms).filter(
     ([name]) => !message && canAdd(user, name),
   );
