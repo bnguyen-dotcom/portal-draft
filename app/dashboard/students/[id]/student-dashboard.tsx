@@ -15,6 +15,7 @@ import WhatIf from "./what-if";
 type ClassRow = {
   class_id: string;
   course_name: string;
+  teacher: string;
   scale: Scale;
   fall_grade: number | null;
   spring_grade: number | null;
@@ -43,7 +44,8 @@ const SHOWN = 8;
 async function loadDashboard(studentId: string) {
   const [classes, work] = await Promise.all([
     query<ClassRow>(
-      `SELECT c.class_id, c.course_name, c.grading_scale AS scale,
+      `SELECT c.class_id, c.course_name,
+         t.first_name || ' ' || t.last_name AS teacher, c.grading_scale AS scale,
          coalesce(g.fall_grade, ${earlierFall}) AS fall_grade,
          g.spring_grade, (
            SELECT p.from_day FROM public.grading_periods p
@@ -52,7 +54,8 @@ async function loadDashboard(studentId: string) {
          ) AS spring_starts
        FROM public.student_classes g
        JOIN public.classes c USING (class_id)
-       JOIN public.schools sc USING (school_id)
+       JOIN public.teachers t USING (teacher_id)
+       JOIN public.schools sc ON sc.school_id = c.school_id
        WHERE g.student_uuid = $1 AND g.left_on IS NULL
          AND c.school_year = (SELECT max(school_year) FROM public.classes)
        ORDER BY c.period, c.class_id`,
@@ -220,8 +223,13 @@ export default async function StudentDashboard({
                 ).length;
                 return (
                   <tr key={item.class_id}>
-                    <td className="py-2 pr-4 font-medium">
-                      {item.course_name}
+                    <td className="py-2 pr-4">
+                      <span className="block font-medium">
+                        {item.course_name}
+                      </span>
+                      <span className="text-zinc-600 dark:text-zinc-400">
+                        {item.teacher}
+                      </span>
                     </td>
                     <td className="py-2 pr-4 whitespace-nowrap">
                       {formatGrade(calculateGrade(item.scale, own), item.scale)}

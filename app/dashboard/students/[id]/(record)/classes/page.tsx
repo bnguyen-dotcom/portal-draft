@@ -15,10 +15,9 @@ export default function ClassesPage({
       params={params}
       tab="classes"
       render={(id, user) => (
-        <>
-          <StudentSchedule studentId={id} user={user} />
+        <StudentSchedule studentId={id} user={user}>
           <StudentAssignments studentId={id} />
-        </>
+        </StudentSchedule>
       )}
     />
   );

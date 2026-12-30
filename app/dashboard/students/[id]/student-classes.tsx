@@ -111,7 +111,7 @@ function Schedule({ classes }: { classes: StudentClass[] }) {
     return (
       <>
         <p className="mb-3">
-          <span className="font-medium">{teacher}</span>
+          Teacher: <span className="font-medium">{teacher}</span>
           {room && ` · Room ${room}`} · All day
         </p>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -200,6 +200,9 @@ async function loadCurrent({ studentId, user }: Props) {
   return {
     ...data,
     current,
+    pastYears: data.years.filter(
+      (year) => year.school_year !== current?.school_year,
+    ),
     currentClasses: data.classes.filter(
       (item) => item.school_year === current?.school_year,
     ),
@@ -214,38 +217,86 @@ const LoadError = ({ title }: { title: string }) => (
   </Card>
 );
 
-/** This year's schedule. Check the session before rendering it. */
-export async function StudentSchedule(props: Props) {
+/** One past year, folded until it's opened. */
+function PastYear({ year, children }: { year: Year; children: ReactNode }) {
+  return (
+    <details className="py-3">
+      <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-blue-600">
+        <span className="font-medium">{formatLevel(year.grade_level)}</span>{" "}
+        <span className="text-sm text-zinc-600 dark:text-zinc-400">
+          {year.school_year} · {year.school_name}
+        </span>
+      </summary>
+      <div className="mt-3">{children}</div>
+    </details>
+  );
+}
+
+/**
+ * This year's schedule, then `children`, then past schedules. Check the
+ * session before rendering it.
+ */
+export async function StudentSchedule({
+  children,
+  ...props
+}: Props & { children?: ReactNode }) {
   const data = await loadCurrent(props);
   if (!data) return <LoadError title="Class schedule" />;
-  const { current } = data;
+  const { current, pastYears } = data;
   const currentClasses = data.currentClasses.filter((item) => !item.left_on);
   const canChange =
     can(props.user, "assign_classes") && canSeeSchedules(props.user);
   return (
-    <Card title="Class schedule">
-      {current && (
-        <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
-          {current.school_year} · {formatLevel(current.grade_level)} ·{" "}
-          {current.school_name}
-        </p>
-      )}
-      {currentClasses.length > 0 ? (
-        <Schedule classes={currentClasses} />
-      ) : (
-        <p>{current ? "No classes yet." : "Not currently enrolled."}</p>
-      )}
-      {canChange && current && (
-        <p className="mt-4 text-sm">
-          <Link
-            href={studentScheduleHref(props.studentId)}
-            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-          >
-            Change schedule
-          </Link>
-        </p>
-      )}
-    </Card>
+    <>
+      <Card title="Class schedule">
+        {current && (
+          <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+            {current.school_year} · {formatLevel(current.grade_level)} ·{" "}
+            {current.school_name}
+          </p>
+        )}
+        {currentClasses.length > 0 ? (
+          <Schedule classes={currentClasses} />
+        ) : (
+          <p>{current ? "No classes yet." : "Not currently enrolled."}</p>
+        )}
+        {canChange && current && (
+          <p className="mt-4 text-sm">
+            <Link
+              href={studentScheduleHref(props.studentId)}
+              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              Change schedule
+            </Link>
+          </p>
+        )}
+      </Card>
+
+      {children}
+
+      <Card title="Past schedules">
+        {pastYears.length === 0 && <p>No earlier school years.</p>}
+        <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+          {pastYears.map((year) => {
+            const classes = data.classes.filter(
+              (item) => item.school_year === year.school_year && !item.left_on,
+            );
+            return (
+              <PastYear
+                key={`${year.school_year} ${year.school_name}`}
+                year={year}
+              >
+                {classes.length > 0 ? (
+                  <Schedule classes={classes} />
+                ) : (
+                  <p className="text-sm">No classes recorded.</p>
+                )}
+              </PastYear>
+            );
+          })}
+        </div>
+      </Card>
+    </>
   );
 }
 
@@ -263,7 +314,7 @@ export async function StudentGrades({
       {classLink(item)}
       {item.left_on && (
         <span className="block text-zinc-600 dark:text-zinc-400">
-          {item.teacher}, until {item.left_on}
+          Until {item.left_on}
         </span>
       )}
     </>
@@ -284,10 +335,7 @@ export async function StudentGrades({
   const data = await loadCurrent({ studentId, user });
   if (!data) return <LoadError title="Grades" />;
 
-  const { years, classes, current, currentClasses } = data;
-  const pastYears = years.filter(
-    (year) => year.school_year !== current?.school_year,
-  );
+  const { pastYears, classes, current, currentClasses } = data;
 
   return (
     <>
@@ -295,9 +343,10 @@ export async function StudentGrades({
         <Credits label="High school so far" classes={classes} />
         {currentClasses.length > 0 ? (
           <Table
-            headings={["Class", "Fall", "Spring", "Final"]}
+            headings={["Class", "Teacher", "Fall", "Spring", "Final"]}
             rows={currentClasses.map((item) => [
               className(item),
+              item.teacher,
               formatGrade(item.fall_grade, item.grading_scale),
               formatGrade(item.spring_grade, item.grading_scale),
               formatGrade(item.final_grade, item.grading_scale),
@@ -331,42 +380,32 @@ export async function StudentGrades({
               (item) => item.school_year === year.school_year,
             );
             return (
-              <details
+              <PastYear
                 key={`${year.school_year} ${year.school_name}`}
-                className="py-3"
+                year={year}
               >
-                <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-blue-600">
-                  <span className="font-medium">
-                    {formatLevel(year.grade_level)}
-                  </span>{" "}
-                  <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                    {year.school_year} · {year.school_name}
-                  </span>
-                </summary>
-                <div className="mt-3">
-                  <Credits label="This year" classes={yearClasses} />
-                  {yearClasses.length > 0 ? (
-                    <Table
-                      headings={["Class", "Teacher", "Fall", "Spring", "Final"]}
-                      rows={yearClasses.map((item) => [
-                        className(item),
-                        item.teacher,
-                        formatGrade(item.fall_grade, item.grading_scale),
-                        formatGrade(item.spring_grade, item.grading_scale),
-                        formatGrade(item.final_grade, item.grading_scale),
-                      ])}
-                    />
-                  ) : (
-                    <p className="text-sm">No grades recorded.</p>
-                  )}
-                  <Comments classes={yearClasses} />
-                  {can(user, "report_cards") && yearClasses.length > 0 && (
-                    <DownloadLink href={reportCard(year.school_year)}>
-                      Download {year.school_year} report card
-                    </DownloadLink>
-                  )}
-                </div>
-              </details>
+                <Credits label="This year" classes={yearClasses} />
+                {yearClasses.length > 0 ? (
+                  <Table
+                    headings={["Class", "Teacher", "Fall", "Spring", "Final"]}
+                    rows={yearClasses.map((item) => [
+                      className(item),
+                      item.teacher,
+                      formatGrade(item.fall_grade, item.grading_scale),
+                      formatGrade(item.spring_grade, item.grading_scale),
+                      formatGrade(item.final_grade, item.grading_scale),
+                    ])}
+                  />
+                ) : (
+                  <p className="text-sm">No grades recorded.</p>
+                )}
+                <Comments classes={yearClasses} />
+                {can(user, "report_cards") && yearClasses.length > 0 && (
+                  <DownloadLink href={reportCard(year.school_year)}>
+                    Download {year.school_year} report card
+                  </DownloadLink>
+                )}
+              </PastYear>
             );
           })}
         </div>
