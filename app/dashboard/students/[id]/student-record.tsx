@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { query } from "../../../lib/db";
 import { getPhotoUrls } from "../../../lib/photos";
+import { isFamily } from "../../../lib/permissions";
 import { can, type User } from "../../../lib/session";
 import StudentPhoto from "../../student-photo";
 import Card from "./card";
@@ -10,6 +11,7 @@ import PhotoControls from "./photo-controls";
 import StudentAssignments from "./student-assignments";
 import StudentAttendance from "./student-attendance";
 import StudentClasses from "./student-classes";
+import StudentDashboard from "./student-dashboard";
 import StudentDocuments from "./student-documents";
 
 type Student = Record<
@@ -170,6 +172,18 @@ export default async function StudentRecord({
           )}
         </div>
       </div>
+
+      {isFamily(user.group) && can(user, "grades") && (
+        <Suspense
+          fallback={
+            <Card title="To do">
+              <p>Loading…</p>
+            </Card>
+          }
+        >
+          <StudentDashboard studentId={id} />
+        </Suspense>
+      )}
 
       <Card title="Student">
         <Details
