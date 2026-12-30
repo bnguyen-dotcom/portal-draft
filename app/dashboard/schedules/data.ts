@@ -4,18 +4,45 @@ import { query } from "../../lib/db";
 import { today } from "../../lib/school-calendar";
 import type { User } from "../../lib/session";
 
-export type School = { school_id: string; school_name: string };
+/** SQL for the school year the app is on. */
+export const THIS_YEAR = "(SELECT max(school_year) FROM public.classes)";
 
-/** The middle and high schools this person may see. */
+/**
+ * SQL for the students enrolled at a school now, as a table to select from.
+ * Someone's latest enrollment decides. The arguments are SQL too.
+ */
+export const enrolledNow = (school: string, day: string) => `(
+  SELECT * FROM (
+    SELECT DISTINCT ON (student_uuid)
+      student_uuid, school_id, school_year, grade_level, exit_date
+    FROM public.enrollments
+    ORDER BY student_uuid, entry_date DESC, enrollment_id
+  ) latest
+  WHERE school_id = ${school} AND school_year = ${THIS_YEAR}
+    AND coalesce(exit_date, 'infinity') >= ${day})`;
+
+export type School = {
+  school_id: string;
+  school_name: string;
+  /** Middle and high schools have periods. Elementary schools don't. */
+  has_periods: boolean;
+};
+
+/** The schools this person may see. */
 export async function loadSchools(user: User) {
   const params: unknown[] = [];
-  const { rows } = await query<School & { highest_grade: string | null }>(
+  const { rows } = await query<
+    Omit<School, "has_periods"> & { highest_grade: string | null }
+  >(
     `SELECT school_id, school_name, highest_grade FROM public.schools s
      WHERE ${visibleSchools(user, "s.school_id", params)}
      ORDER BY school_name`,
     params,
   );
-  return rows.filter((school) => hasPeriods(school.highest_grade ?? ""));
+  return rows.map(({ highest_grade, ...school }) => ({
+    ...school,
+    has_periods: hasPeriods(highest_grade ?? ""),
+  }));
 }
 
 export type ScheduledClass = {
@@ -24,8 +51,9 @@ export type ScheduledClass = {
   course_name: string;
   period: number | null;
   room: string | null;
+  seat_limit: number | null;
 };
-export type Teacher = { teacher_id: string; name: string };
+export type Teacher = { teacher_id: string; name: string; is_active: boolean };
 export type ScheduledStudent = {
   id: string;
   name: string;
@@ -41,22 +69,23 @@ export type ScheduledStudent = {
 export async function loadSchedule(schoolId: string) {
   const [years, teachers, classes, students] = await Promise.all([
     query<{ year: string | null }>(
-      "SELECT max(school_year) AS year FROM public.classes",
+      `SELECT ${THIS_YEAR} AS year`,
     ),
     query<Teacher>(
-      `SELECT teacher_id, last_name || ', ' || first_name AS name
+      `SELECT teacher_id, last_name || ', ' || first_name AS name,
+         is_active
        FROM public.teachers t
        WHERE school_id = $1 AND (is_active OR EXISTS (
          SELECT 1 FROM public.classes c WHERE c.teacher_id = t.teacher_id
-           AND c.school_year = (SELECT max(school_year) FROM public.classes)))
+           AND c.school_year = ${THIS_YEAR}))
        ORDER BY last_name, first_name, teacher_id`,
       [schoolId],
     ),
     query<ScheduledClass>(
-      `SELECT class_id::text, teacher_id, course_name, period, room
+      `SELECT class_id::text, teacher_id, course_name, period, room,
+         seat_limit
        FROM public.classes
-       WHERE school_id = $1
-         AND school_year = (SELECT max(school_year) FROM public.classes)
+       WHERE school_id = $1 AND school_year = ${THIS_YEAR}
        ORDER BY period, course_name, class_id`,
       [schoolId],
     ),
@@ -66,19 +95,12 @@ export async function loadSchedule(schoolId: string) {
          ARRAY(
            SELECT c.class_id::text FROM public.student_classes g
            JOIN public.classes c USING (class_id)
-           WHERE g.student_uuid = s.id AND c.school_id = $1
+           WHERE g.student_uuid = s.id AND g.left_on IS NULL
+             AND c.school_id = $1
              AND c.school_year = e.school_year
          ) AS class_ids
-       FROM (
-         SELECT DISTINCT ON (student_uuid)
-           student_uuid, school_id, school_year, grade_level, exit_date
-         FROM public.enrollments
-         ORDER BY student_uuid, entry_date DESC, enrollment_id
-       ) e
+       FROM ${enrolledNow("$1", "$2::date")} e
        JOIN public.students s ON s.id = e.student_uuid
-       WHERE e.school_id = $1
-         AND e.school_year = (SELECT max(school_year) FROM public.classes)
-         AND coalesce(e.exit_date, 'infinity') >= $2::date
        ORDER BY s.last_name, s.first_name, s.id`,
       [schoolId, today()],
     ),
@@ -122,11 +144,11 @@ export function withoutClass(
 export async function loadClassSchool(user: User, classId: string) {
   if (!/^\d{1,15}$/.test(classId)) return null;
   const params: unknown[] = [classId];
-  const { rows } = await query<School>(
+  const { rows } = await query<Omit<School, "has_periods">>(
     `SELECT sc.school_id, sc.school_name
      FROM public.classes c JOIN public.schools sc USING (school_id)
      WHERE c.class_id = $1
-       AND c.school_year = (SELECT max(school_year) FROM public.classes)
+       AND c.school_year = ${THIS_YEAR}
        AND ${visibleClasses(user, "c", params)}`,
     params,
   );

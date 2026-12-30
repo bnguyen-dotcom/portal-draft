@@ -18,6 +18,8 @@ type Work = {
   points: number;
   due_on: string;
   score: Score;
+  /** The day they left the class, if they have. */
+  left_on: string | null;
 };
 
 /** This year's assignments by class. Check access before rendering it. */
@@ -29,15 +31,18 @@ export default async function StudentAssignments({
   const data = await query<Work>(
     `SELECT a.assignment_id, c.class_id, c.course_name, c.grading_scale, a.term,
        a.title, a.points::float8 AS points, a.due_on,
-       coalesce(s.status, s.score::float8::text, '') AS score
+       coalesce(s.status, s.score::float8::text, '') AS score,
+       g.left_on
      FROM public.student_classes g
      JOIN public.classes c USING (class_id)
      JOIN public.assignments a USING (class_id)
      LEFT JOIN public.assignment_scores s
        ON s.assignment_id = a.assignment_id AND s.student_uuid = g.student_uuid
      WHERE g.student_uuid = $1
+       -- From a class they've left, only the work that was graded.
+       AND (g.left_on IS NULL OR s.assignment_id IS NOT NULL)
        AND c.school_year = (SELECT max(school_year) FROM public.classes)
-     ORDER BY c.period, c.class_id, a.due_on DESC, a.assignment_id DESC`,
+     ORDER BY g.left_on DESC NULLS FIRST, c.period, c.class_id, a.due_on DESC, a.assignment_id DESC`,
     [studentId],
   ).catch((error: Error) => {
     console.error("Loading assignments failed:", error.message);
@@ -65,6 +70,7 @@ export default async function StudentAssignments({
               <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-blue-600">
                 <span className="font-medium">{work[0].course_name}</span>{" "}
                 <span className="text-sm text-zinc-600 dark:text-zinc-400">
+                  {work[0].left_on && `until ${work[0].left_on} · `}
                   {work.length} {work.length === 1 ? "assignment" : "assignments"}
                 </span>
                 {missing.length > 0 && (

@@ -134,6 +134,14 @@ export const permissions = {
     defaults: ["office", "teacher"],
     never: families,
   },
+  assign_classes: {
+    label: "Assign classes",
+    hint: "Give elementary students a teacher, move them and set seats",
+    changes: true,
+    needs: ["students", "grades"],
+    defaults: ["office"],
+    never: ["teacher", ...families],
+  },
   enter_grades: {
     label: "Enter grades",
     hint: "Assignments, scores, grades and comments in their own classes, until the term closes",

@@ -71,7 +71,10 @@ async function Gradebook({
       grade: student[term],
       calculated:
         term === "final"
-          ? averageGrades(student.fall, student.spring)
+          ? averageGrades(
+              student.fall ?? student.earlier_fall ?? null,
+              student.spring,
+            )
           : calculateGrade(item.scale, work),
       missing: work.filter(({ score }) => score === "missing").length,
     };

@@ -64,7 +64,12 @@ export async function buildReportCard(
        LEFT JOIN public.grade_comments ms ON ms.class_id = g.class_id
          AND ms.student_uuid = g.student_uuid AND ms.term = 'spring'
        WHERE g.student_uuid = $1 AND c.school_year = $2
-       ORDER BY sc.school_name, c.period, c.class_id`,
+         -- A class they left is only listed if they were graded there.
+         AND (g.left_on IS NULL OR coalesce(g.fall_grade, g.spring_grade,
+           g.final_grade) IS NOT NULL OR mf.comment IS NOT NULL
+           OR ms.comment IS NOT NULL)
+       ORDER BY sc.school_name, c.period, g.left_on NULLS LAST,
+         c.class_id`,
       [id, school_year],
     ),
     showAttendance ? loadStudentSummaries(id, today) : [],

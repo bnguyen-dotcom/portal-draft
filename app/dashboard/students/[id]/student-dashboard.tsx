@@ -1,5 +1,6 @@
 import { query } from "../../../lib/db";
 import { today } from "../../../lib/school-calendar";
+import { earlierFall } from "../../grades/data";
 import {
   calculateGrade,
   type Scale,
@@ -43,7 +44,8 @@ async function loadDashboard(studentId: string) {
   const [classes, work] = await Promise.all([
     query<ClassRow>(
       `SELECT c.class_id, c.course_name, c.grading_scale AS scale,
-         g.fall_grade, g.spring_grade, (
+         coalesce(g.fall_grade, ${earlierFall}) AS fall_grade,
+         g.spring_grade, (
            SELECT p.from_day FROM public.grading_periods p
            WHERE p.district_id = sc.district_id AND p.term = 'spring'
              AND p.school_year = c.school_year
@@ -51,7 +53,7 @@ async function loadDashboard(studentId: string) {
        FROM public.student_classes g
        JOIN public.classes c USING (class_id)
        JOIN public.schools sc USING (school_id)
-       WHERE g.student_uuid = $1
+       WHERE g.student_uuid = $1 AND g.left_on IS NULL
          AND c.school_year = (SELECT max(school_year) FROM public.classes)
        ORDER BY c.period, c.class_id`,
       [studentId],
@@ -66,7 +68,7 @@ async function loadDashboard(studentId: string) {
        LEFT JOIN public.assignment_scores s
          ON s.assignment_id = a.assignment_id
          AND s.student_uuid = g.student_uuid
-       WHERE g.student_uuid = $1
+       WHERE g.student_uuid = $1 AND g.left_on IS NULL
          AND c.school_year = (SELECT max(school_year) FROM public.classes)
        ORDER BY a.due_on, c.period, a.assignment_id`,
       [studentId],

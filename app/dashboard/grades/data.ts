@@ -80,6 +80,18 @@ export type Assignment = {
   due_on: string;
 };
 
+/**
+ * SQL for the fall grade a student brought from the same subject with another
+ * teacher. `g` and `c` are their place in the class, and the class.
+ */
+export const earlierFall = `(
+  SELECT eg.fall_grade FROM public.student_classes eg
+  JOIN public.classes ec USING (class_id)
+  WHERE eg.student_uuid = g.student_uuid AND eg.left_on IS NOT NULL
+    AND eg.fall_grade IS NOT NULL AND ec.school_year = c.school_year
+    AND ec.course_name = c.course_name AND ec.grading_scale = c.grading_scale
+  ORDER BY eg.left_on DESC, ec.class_id DESC LIMIT 1)`;
+
 export type RosterStudent = {
   id: string;
   name: string;
@@ -87,6 +99,8 @@ export type RosterStudent = {
   fall: number | null;
   spring: number | null;
   final: number | null;
+  /** Their fall grade from a teacher they had before this one. */
+  earlier_fall?: number | null;
   /** Scores by assignment id. */
   scores: Record<string, Score>;
 };
@@ -104,6 +118,7 @@ export async function loadGradebook(user: User, classId: string, term: Term) {
     query<RosterStudent>(
       `SELECT s.id, s.last_name || ', ' || s.first_name AS name, s.student_id,
          g.fall_grade AS fall, g.spring_grade AS spring, g.final_grade AS final,
+         ${earlierFall} AS earlier_fall,
          coalesce((
            SELECT jsonb_object_agg(x.assignment_id,
              coalesce(x.status, x.score::float8::text))
@@ -112,8 +127,10 @@ export async function loadGradebook(user: User, classId: string, term: Term) {
            WHERE a.class_id = $1 AND a.term = $2 AND x.student_uuid = s.id
          ), '{}') AS scores
        FROM public.student_classes g
+       JOIN public.classes c USING (class_id)
        JOIN public.students s ON s.id = g.student_uuid
-       WHERE g.class_id = $1 AND ${visibleStudents(user, "s.id", params)}
+       WHERE g.class_id = $1 AND g.left_on IS NULL
+         AND ${visibleStudents(user, "s.id", params)}
        ORDER BY s.last_name, s.first_name, s.id`,
       params,
     ),
@@ -138,7 +155,8 @@ export async function loadComments(user: User, classId: string, term: Term) {
      JOIN public.students s ON s.id = g.student_uuid
      LEFT JOIN public.grade_comments m ON m.class_id = g.class_id
        AND m.student_uuid = g.student_uuid AND m.term = $2::text
-     WHERE g.class_id = $1 AND ${visibleStudents(user, "s.id", params)}
+     WHERE g.class_id = $1 AND g.left_on IS NULL
+       AND ${visibleStudents(user, "s.id", params)}
      ORDER BY s.last_name, s.first_name, s.id`,
     params,
   );
@@ -222,7 +240,7 @@ export async function loadClasses(user: User, schoolId: string | null) {
     `SELECT c.class_id, c.course_name, c.period, sc.school_name,
        t.last_name || ', ' || t.first_name AS teacher,
        (SELECT count(*)::int FROM public.student_classes g
-         WHERE g.class_id = c.class_id) AS students,
+         WHERE g.class_id = c.class_id AND g.left_on IS NULL) AS students,
        (SELECT count(*)::int FROM public.assignments a
          WHERE a.class_id = c.class_id) AS assignments
      FROM public.classes c

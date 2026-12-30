@@ -8,6 +8,7 @@ import { NoAccess, setupMessage } from "../allowed";
 import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
 import { compareGrades } from "../student-filters";
 import { loadSchedule, loadSchools, periodsOf } from "./data";
+import HomeroomView from "./homeroom-view";
 import { failed, LoadError } from "./parts";
 import PeriodView from "./period-view";
 
@@ -55,14 +56,7 @@ async function Schedules({
   const requested = await searchParams;
   const schools = await loadSchools(user).catch(failed);
   if (!schools) return <LoadError />;
-  if (schools.length === 0) {
-    return (
-      <p>
-        This page shows middle and high school classes by period. In elementary
-        school, students stay with one teacher, so there are no periods to show.
-      </p>
-    );
-  }
+  if (schools.length === 0) return <p>There are no schools yet.</p>;
   const school =
     schools.find((item) => item.school_id === requested.school) ??
     (schools.length === 1 ? schools[0] : undefined);
@@ -86,66 +80,77 @@ async function Schedules({
 
   return (
     <>
-      <Form
-        key={[school?.school_id, teacher, grade].join()}
-        action="/dashboard/schedules"
-        className="mb-6 flex flex-wrap items-end gap-3"
-      >
-        {schools.length > 1 ? (
-          <Select
-            name="school"
-            label="School"
-            value={school?.school_id}
-            empty="Choose a school"
-            options={schools.map((item) => ({
-              value: item.school_id,
-              label: item.school_name,
-            }))}
-          />
-        ) : (
-          <input type="hidden" name="school" value={schools[0].school_id} />
-        )}
-        {schedule && (
-          <>
+      {(schools.length > 1 || schools[0].has_periods) && (
+        <Form
+          key={[school?.school_id, teacher, grade].join()}
+          action="/dashboard/schedules"
+          className="mb-6 flex flex-wrap items-end gap-3"
+        >
+          {schools.length > 1 ? (
             <Select
-              name="teacher"
-              label="Teacher"
-              value={teacher}
-              empty="All teachers"
-              options={schedule.teachers.map((item) => ({
-                value: item.teacher_id,
-                label: item.name,
+              name="school"
+              label="School"
+              value={school?.school_id}
+              empty="Choose a school"
+              options={schools.map((item) => ({
+                value: item.school_id,
+                label: item.school_name,
               }))}
             />
-            <Select
-              name="grade"
-              label="Grade"
-              value={grade}
-              empty="All grades"
-              options={grades.map((item) => ({
-                value: item,
-                label: `Grade ${item}`,
-              }))}
-            />
-          </>
-        )}
-        <button type="submit" className={secondaryClass}>
-          Show classes
-        </button>
-      </Form>
+          ) : (
+            <input type="hidden" name="school" value={schools[0].school_id} />
+          )}
+          {school?.has_periods && schedule && (
+            <>
+              <Select
+                name="teacher"
+                label="Teacher"
+                value={teacher}
+                empty="All teachers"
+                options={schedule.teachers.map((item) => ({
+                  value: item.teacher_id,
+                  label: item.name,
+                }))}
+              />
+              <Select
+                name="grade"
+                label="Grade"
+                value={grade}
+                empty="All grades"
+                options={grades.map((item) => ({
+                  value: item,
+                  label: `Grade ${item}`,
+                }))}
+              />
+            </>
+          )}
+          <button type="submit" className={secondaryClass}>
+            Show classes
+          </button>
+        </Form>
+      )}
       {school && schedule ? (
         <>
           <p className={`mb-4 ${mutedClass}`}>
             {school.school_name} · {schedule.year}
           </p>
-          <PeriodView
-            schoolId={school.school_id}
-            schedule={schedule}
-            choices={{ teacher, grade, period }}
-          />
+          {school.has_periods ? (
+            <PeriodView
+              schoolId={school.school_id}
+              schedule={schedule}
+              choices={{ teacher, grade, period }}
+            />
+          ) : (
+            <HomeroomView
+              user={user}
+              schoolId={school.school_id}
+              schedule={schedule}
+              requestedGrade={requested.grade}
+            />
+          )}
         </>
       ) : (
-        <p>Choose a school to see its classes by period.</p>
+        <p>Choose a school to see its classes.</p>
       )}
     </>
   );

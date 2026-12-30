@@ -110,7 +110,8 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
              SELECT 1 FROM public.student_classes g
              JOIN public.classes c USING (class_id)
              JOIN public.school_days d ON d.school_year = c.school_year
-             WHERE g.student_uuid = i.student_uuid AND c.teacher_id = $6
+             WHERE g.student_uuid = i.student_uuid AND g.left_on IS NULL
+               AND c.teacher_id = $6
                AND c.school_id = $1 AND d.day = $3::date
                AND c.school_year = (SELECT max(school_year) FROM public.classes)
            ))

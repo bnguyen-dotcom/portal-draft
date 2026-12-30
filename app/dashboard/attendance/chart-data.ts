@@ -68,7 +68,7 @@ const enrolled = `enrolled AS MATERIALIZED (
     AND ($6 = '' OR EXISTS (
       SELECT 1 FROM public.student_classes sc
       JOIN public.classes c USING (class_id)
-      WHERE sc.student_uuid = e.student_uuid
+      WHERE sc.student_uuid = e.student_uuid AND sc.left_on IS NULL
         AND c.teacher_id = nullif($6, '')::uuid
         AND c.school_year = e.school_year AND c.school_id = e.school_id
     ))
@@ -134,12 +134,14 @@ const entityKeys = {
     label: "s.school_name",
     title: "s.school_name",
   },
-  // A student counts once for each of their teachers that year.
+  // A student counts once for each of their teachers that year. Days before
+  // they moved to a teacher count for that teacher too.
   teacher: {
     join: `JOIN (
         SELECT DISTINCT sc.student_uuid, c.school_id, c.school_year, c.teacher_id
         FROM public.student_classes sc JOIN public.classes c USING (class_id)
         WHERE c.school_year IN (SELECT DISTINCT school_year FROM enrolled)
+          AND sc.left_on IS NULL
           AND ($6 = '' OR c.teacher_id = nullif($6, '')::uuid)
       ) taught USING (student_uuid, school_id, school_year)
       JOIN public.teachers t USING (teacher_id)

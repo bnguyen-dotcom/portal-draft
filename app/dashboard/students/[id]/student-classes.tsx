@@ -17,6 +17,8 @@ type StudentClass = GradedClass & {
   spring_grade: number | null;
   fall_comment: string | null;
   spring_comment: string | null;
+  /** The day they left the class, if they have. */
+  left_on: string | null;
   /** Whether this person can open the class's gradebook. */
   can_open: boolean;
 };
@@ -43,7 +45,8 @@ async function loadClasses(studentId: string, user: User) {
     query<StudentClass>(
       `SELECT c.class_id, c.school_year, c.course_name, c.period, c.room,
          c.grading_scale, c.credits, t.first_name || ' ' || t.last_name AS teacher,
-         g.fall_grade, g.spring_grade, g.final_grade, ${canOpen} AS can_open,
+         g.fall_grade, g.spring_grade, g.final_grade, g.left_on,
+         ${canOpen} AS can_open,
          mf.comment AS fall_comment, ms.comment AS spring_comment
        FROM public.student_classes g
        JOIN public.classes c USING (class_id)
@@ -53,7 +56,11 @@ async function loadClasses(studentId: string, user: User) {
        LEFT JOIN public.grade_comments ms ON ms.class_id = g.class_id
          AND ms.student_uuid = g.student_uuid AND ms.term = 'spring'
        WHERE g.student_uuid = $1
-       ORDER BY c.period, c.class_id`,
+         -- A class they left only matters if they were graded there.
+         AND (g.left_on IS NULL OR coalesce(g.fall_grade, g.spring_grade,
+           g.final_grade) IS NOT NULL OR mf.comment IS NOT NULL
+           OR ms.comment IS NOT NULL)
+       ORDER BY g.left_on DESC NULLS FIRST, c.period, c.class_id`,
       params,
     ),
   ]);
@@ -210,7 +217,8 @@ const LoadError = ({ title }: { title: string }) => (
 export async function StudentSchedule(props: Props) {
   const data = await loadCurrent(props);
   if (!data) return <LoadError title="Class schedule" />;
-  const { current, currentClasses } = data;
+  const { current } = data;
+  const currentClasses = data.currentClasses.filter((item) => !item.left_on);
   return (
     <Card title="Class schedule">
       {current && (
@@ -237,7 +245,17 @@ export async function StudentGrades({
   user,
   children,
 }: Props & { children?: ReactNode }) {
-  const className = (item: StudentClass) =>
+  const className = (item: StudentClass) => (
+    <>
+      {classLink(item)}
+      {item.left_on && (
+        <span className="block text-zinc-600 dark:text-zinc-400">
+          {item.teacher}, until {item.left_on}
+        </span>
+      )}
+    </>
+  );
+  const classLink = (item: StudentClass) =>
     item.can_open ? (
       <Link
         href={`/dashboard/grades/${item.class_id}/students/${studentId}`}

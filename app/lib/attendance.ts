@@ -73,7 +73,7 @@ export async function loadSummaries({
   schoolYear: string;
   schoolId?: string;
   studentId?: string;
-  /** Only students who had a class with this teacher that year. */
+  /** Only students in a class with this teacher that year, unless they left it. */
   teacherId?: string;
   to: string;
 }) {
@@ -88,7 +88,8 @@ export async function loadSummaries({
          AND ($6::uuid IS NULL OR EXISTS (
            SELECT 1 FROM public.student_classes g
            JOIN public.classes c USING (class_id)
-           WHERE g.student_uuid = e.student_uuid AND c.teacher_id = $6
+           WHERE g.student_uuid = e.student_uuid AND g.left_on IS NULL
+             AND c.teacher_id = $6
              AND c.school_id = e.school_id AND c.school_year = e.school_year))
      ), spans AS (
        SELECT x.entry_date, x.last_date, count(d.day)::int AS days

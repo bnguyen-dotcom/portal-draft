@@ -14,7 +14,7 @@ export function visibleStudents(user: User, id: string, params: unknown[]) {
     return `EXISTS (
       SELECT 1 FROM public.student_classes vg
       JOIN public.classes vc USING (class_id)
-      WHERE vg.student_uuid = ${id}
+      WHERE vg.student_uuid = ${id} AND vg.left_on IS NULL
         AND vc.teacher_id = ANY ($${params.length}::uuid[])
         AND vc.school_year = (SELECT max(school_year) FROM public.classes))`;
   }

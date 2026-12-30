@@ -37,7 +37,8 @@ async function loadRoll(
          AND ($4::uuid IS NULL OR EXISTS (
            SELECT 1 FROM public.student_classes g
            JOIN public.classes c USING (class_id)
-           WHERE g.student_uuid = s.id AND c.teacher_id = $4
+           WHERE g.student_uuid = s.id AND g.left_on IS NULL
+             AND c.teacher_id = $4
              AND c.school_id = $1 AND c.school_year = e.school_year))
        ORDER BY s.last_name, s.first_name, s.id`,
       params,
@@ -61,7 +62,7 @@ async function loadTaughtGrades(teacherId: string) {
      JOIN public.student_classes g USING (class_id)
      JOIN public.enrollments e ON e.student_uuid = g.student_uuid
        AND e.school_year = c.school_year AND e.school_id = c.school_id
-     WHERE c.teacher_id = $1
+     WHERE c.teacher_id = $1 AND g.left_on IS NULL
        AND c.school_year = (SELECT max(school_year) FROM public.classes)`,
     [teacherId],
   );

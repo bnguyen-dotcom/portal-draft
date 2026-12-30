@@ -28,7 +28,9 @@ async function Missing({
   const requested = await searchParams;
   const schools = await loadSchools(user).catch(failed);
   if (!schools) return <LoadError />;
-  const school = schools.find((item) => item.school_id === requested.school);
+  const school = schools.find(
+    (item) => item.has_periods && item.school_id === requested.school,
+  );
   if (!school) notFound();
   const schedule = await loadSchedule(school.school_id).catch(failed);
   if (!schedule) return <LoadError />;

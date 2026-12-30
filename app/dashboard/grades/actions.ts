@@ -281,7 +281,8 @@ export async function saveScores(
              ON s.assignment_id = $5::bigint AND s.student_uuid = i.student
            WHERE coalesce(s.status, s.score::float8::text, '') <> i.old
              OR NOT EXISTS (SELECT 1 FROM public.student_classes g
-               WHERE g.class_id = $1::bigint AND g.student_uuid = i.student)
+               WHERE g.class_id = $1::bigint AND g.student_uuid = i.student
+                 AND g.left_on IS NULL)
          ) AS ok
        ), logged AS (
          INSERT INTO public.grade_changes (class_id, student_uuid, item,
@@ -351,13 +352,16 @@ async function writeGrades(
          SELECT 1 FROM input i
          LEFT JOIN public.student_classes g
            ON g.class_id = $1::bigint AND g.student_uuid = i.student
-         WHERE g.class_id IS NULL OR coalesce(g.${column}::text, '') <> i.old
+         WHERE g.class_id IS NULL
+           -- Only a correction can change a class the student has left.
+           OR ($${n + 3}::text IS NULL AND g.left_on IS NOT NULL)
+           OR coalesce(g.${column}::text, '') <> i.old
        ) AS ok
      ), logged AS (
        INSERT INTO public.grade_changes (class_id, student_uuid, item,
          old_value, new_value, reason, user_id, changed_by)
        SELECT $1::bigint, student, $${n + 2}, nullif(old, ''), value::text,
-         $${n + 3}, $${n + 4}, $${n + 5}
+         $${n + 3}::text, $${n + 4}, $${n + 5}
        FROM input, checked WHERE ok AND coalesce(value::text, '') <> old
      ), written AS (
        UPDATE public.student_classes g SET ${column} = i.value
@@ -457,7 +461,8 @@ export async function saveComments(
              AND m.student_uuid = i.student AND m.term = $2::text
            WHERE coalesce(m.comment, '') <> i.old
              OR NOT EXISTS (SELECT 1 FROM public.student_classes g
-               WHERE g.class_id = $1::bigint AND g.student_uuid = i.student)
+               WHERE g.class_id = $1::bigint AND g.student_uuid = i.student
+                 AND g.left_on IS NULL)
          ) AS ok
        ), logged AS (
          INSERT INTO public.grade_changes (class_id, student_uuid, item,
