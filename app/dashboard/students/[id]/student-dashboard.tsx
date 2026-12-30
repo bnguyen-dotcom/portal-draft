@@ -9,6 +9,7 @@ import {
 } from "../../grades/rules";
 import Card from "./card";
 import { formatGrade } from "./grades";
+import WhatIf from "./what-if";
 
 type ClassRow = {
   class_id: string;
@@ -150,6 +151,21 @@ export default async function StudentDashboard({
   );
   const todo = [...missing, ...upcoming];
   const label = termLabels[term];
+  const whatIf = (["fall", "spring"] as const).flatMap((value) =>
+    classes.flatMap(({ class_id, course_name, scale }) => {
+      const own = work
+        .filter((item) => item.class_id === class_id && item.term === value)
+        .map(({ assignment_id, title, points, score }) => ({
+          assignment_id,
+          title,
+          points,
+          score,
+        }));
+      return own.length > 0
+        ? [{ class_id, course_name, scale, term: value, work: own }]
+        : [];
+    }),
+  );
 
   return (
     <>
@@ -238,6 +254,12 @@ export default async function StudentDashboard({
           </table>
         </div>
       </Card>
+
+      {whatIf.length > 0 && (
+        <Card title="What if?">
+          <WhatIf classes={whatIf} term={term} />
+        </Card>
+      )}
     </>
   );
 }
