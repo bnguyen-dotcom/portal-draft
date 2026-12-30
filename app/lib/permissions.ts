@@ -136,7 +136,7 @@ export const permissions = {
   },
   assign_classes: {
     label: "Assign classes",
-    hint: "Give elementary students a teacher, move them and set seats",
+    hint: "Choose students' teachers and classes, and set how many seats a class has",
     changes: true,
     needs: ["students", "grades"],
     defaults: ["office"],

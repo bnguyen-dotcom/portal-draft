@@ -23,12 +23,14 @@ export const countStudents = (count: number) =>
 export const formatRoom = (room: string | null) =>
   room && /^\d/.test(room) ? `Room ${room}` : room;
 
-/** Students' names, each linked to their record. */
+/** Students' names, each linked to their record or to `href`. */
 export function StudentNames({
   user,
   students,
+  href = (id) => studentPath(user, id),
 }: {
   user: User;
+  href?: (id: string) => string;
   students: ScheduledStudent[];
 }) {
   return (
@@ -38,7 +40,7 @@ export function StudentNames({
           key={id}
           className="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2"
         >
-          <Link href={studentPath(user, id)} className={linkClass}>
+          <Link href={href(id)} className={linkClass}>
             {name}
           </Link>
           <span className={mutedClass}>

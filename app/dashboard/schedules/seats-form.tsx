@@ -2,25 +2,21 @@
 
 import { useActionState } from "react";
 import { submitTo } from "../../submit-form";
+import type { SaveState } from "../grades/actions";
 import { inputClass, secondaryClass } from "../grades/styles";
 import { SaveMessage } from "../users/access-fields";
-import { saveSeats } from "./actions";
 
 export default function SeatsForm({
-  schoolId,
-  teacherId,
+  save,
   name,
   seats,
 }: {
-  schoolId: string;
-  teacherId: string;
+  save: (previous: SaveState, formData: FormData) => Promise<SaveState>;
+  /** Whose seats they are, for screen readers. */
   name: string;
   seats: number | null;
 }) {
-  const [state, action, isPending] = useActionState(
-    saveSeats.bind(null, schoolId, teacherId),
-    null,
-  );
+  const [state, action, isPending] = useActionState(save, null);
   return (
     <form
       onSubmit={submitTo(action)}

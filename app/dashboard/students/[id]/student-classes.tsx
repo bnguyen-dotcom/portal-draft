@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { visibleClasses } from "../../../lib/access";
+import { canSeeSchedules, visibleClasses } from "../../../lib/access";
 import { query } from "../../../lib/db";
 import { can, type User } from "../../../lib/session";
+import { studentScheduleHref } from "../../schedules/data";
 import Card from "./card";
 import { formatGrade, summarizeCredits, type GradedClass } from "./grades";
 
@@ -219,6 +220,8 @@ export async function StudentSchedule(props: Props) {
   if (!data) return <LoadError title="Class schedule" />;
   const { current } = data;
   const currentClasses = data.currentClasses.filter((item) => !item.left_on);
+  const canChange =
+    can(props.user, "assign_classes") && canSeeSchedules(props.user);
   return (
     <Card title="Class schedule">
       {current && (
@@ -231,6 +234,16 @@ export async function StudentSchedule(props: Props) {
         <Schedule classes={currentClasses} />
       ) : (
         <p>{current ? "No classes yet." : "Not currently enrolled."}</p>
+      )}
+      {canChange && current && (
+        <p className="mt-4 text-sm">
+          <Link
+            href={studentScheduleHref(props.studentId)}
+            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+          >
+            Change schedule
+          </Link>
+        </p>
       )}
     </Card>
   );

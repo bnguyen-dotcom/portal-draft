@@ -3,6 +3,7 @@ import { hasPeriods, PERIODS } from "../../lib/attendance-kinds";
 import { query } from "../../lib/db";
 import { today } from "../../lib/school-calendar";
 import type { User } from "../../lib/session";
+import type { GradedClass } from "../students/[id]/grades";
 
 /** SQL for the school year the app is on. */
 export const THIS_YEAR = "(SELECT max(school_year) FROM public.classes)";
@@ -52,6 +53,8 @@ export type ScheduledClass = {
   period: number | null;
   room: string | null;
   seat_limit: number | null;
+  /** High school only. */
+  credits: string | null;
 };
 export type Teacher = { teacher_id: string; name: string; is_active: boolean };
 export type ScheduledStudent = {
@@ -83,7 +86,7 @@ export async function loadSchedule(schoolId: string) {
     ),
     query<ScheduledClass>(
       `SELECT class_id::text, teacher_id, course_name, period, room,
-         seat_limit
+         seat_limit, credits
        FROM public.classes
        WHERE school_id = $1 AND school_year = ${THIS_YEAR}
        ORDER BY period, course_name, class_id`,
@@ -123,6 +126,20 @@ export function periodsOf({ classes }: Schedule) {
   return Array.from({ length: last }, (_, index) => index + 1);
 }
 
+/** How many students each class has, and how many of them are in a grade. */
+export function countByClass({ students }: Schedule, grade?: string) {
+  const counts = new Map<string, { all: number; inGrade: number }>();
+  for (const student of students) {
+    for (const id of student.class_ids) {
+      const count = counts.get(id) ?? { all: 0, inGrade: 0 };
+      count.all++;
+      if (student.grade === grade) count.inGrade++;
+      counts.set(id, count);
+    }
+  }
+  return counts;
+}
+
 /** Students who should have a class in a period but don't. */
 export function withoutClass(
   { classes, students }: Schedule,
@@ -155,17 +172,57 @@ export async function loadClassSchool(user: User, classId: string) {
   return rows[0] ?? null;
 }
 
-export type Choices = { teacher?: string; grade?: string; period?: number };
+/** Where a student is enrolled now, or null. Check access first. */
+export async function loadStudentSchool(studentId: string) {
+  const { rows } = await query<{
+    school_id: string;
+    school_name: string;
+    grade: string;
+  }>(
+    `SELECT sc.school_id, sc.school_name, e.grade_level AS grade
+     FROM (
+       SELECT * FROM public.enrollments WHERE student_uuid = $1
+       ORDER BY entry_date DESC, enrollment_id LIMIT 1
+     ) e JOIN public.schools sc USING (school_id)
+     WHERE e.school_year = ${THIS_YEAR}
+       AND coalesce(e.exit_date, 'infinity') >= $2::date`,
+    [studentId, today()],
+  );
+  return rows[0] ?? null;
+}
+
+/** A student's high school classes, to add up their credits. */
+export async function loadCredits(studentId: string) {
+  const { rows } = await query<GradedClass>(
+    `SELECT c.grading_scale, c.credits, g.final_grade
+     FROM public.student_classes g JOIN public.classes c USING (class_id)
+     WHERE g.student_uuid = $1 AND c.credits IS NOT NULL`,
+    [studentId],
+  );
+  return rows;
+}
+
+export type Choices = {
+  view?: "students";
+  teacher?: string;
+  grade?: string;
+  period?: number;
+};
 
 /** A link to one of these pages, leaving out anything that isn't chosen. */
 export function scheduleHref(
   schoolId: string,
-  { teacher, grade, period }: Choices = {},
+  { view, teacher, grade, period }: Choices = {},
   page: "" | "/no-class" = "",
 ) {
   const query = new URLSearchParams({ school: schoolId });
+  if (view) query.set("view", view);
   if (teacher) query.set("teacher", teacher);
   if (grade) query.set("grade", grade);
   if (period) query.set("period", String(period));
   return `/dashboard/schedules${page}?${query}`;
 }
+
+/** One student's schedule, with a period open to change if there's one. */
+export const studentScheduleHref = (id: string, period?: number) =>
+  `/dashboard/schedules/students/${id}${period ? `?period=${period}` : ""}`;

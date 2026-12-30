@@ -1,5 +1,4 @@
 import { hasPeriods } from "../../lib/attendance-kinds";
-import { query } from "../../lib/db";
 import { compareGrades } from "../student-filters";
 import type { Schedule, ScheduledStudent } from "./data";
 
@@ -49,34 +48,4 @@ export function readHomerooms({ teachers, classes, students }: Schedule) {
     unassigned: young.filter(({ id }) => !placed.has(id)),
     grades: gradesOf(young),
   };
-}
-
-export type Move = {
-  move_id: string;
-  student_uuid: string;
-  student: string;
-  from_teacher: string | null;
-  to_teacher: string;
-  moved_on: string;
-  reason: string | null;
-  moved_by: string;
-};
-
-/** A school's latest moves. Check that the person may see the school first. */
-export async function loadMoves(schoolId: string) {
-  const { rows } = await query<Move>(
-    `SELECT m.move_id, m.student_uuid,
-       s.last_name || ', ' || s.first_name AS student,
-       f.last_name || ', ' || f.first_name AS from_teacher,
-       t.last_name || ', ' || t.first_name AS to_teacher,
-       m.moved_on, m.reason, m.moved_by
-     FROM public.class_moves m
-     JOIN public.students s ON s.id = m.student_uuid
-     LEFT JOIN public.teachers f ON f.teacher_id = m.from_teacher_id
-     JOIN public.teachers t ON t.teacher_id = m.to_teacher_id
-     WHERE m.school_id = $1
-     ORDER BY m.move_id DESC LIMIT 30`,
-    [schoolId],
-  );
-  return rows;
 }

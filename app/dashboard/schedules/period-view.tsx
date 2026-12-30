@@ -2,6 +2,7 @@ import Link from "next/link";
 import { boxClass, linkClass, mutedClass } from "../grades/styles";
 import {
   type Choices,
+  countByClass,
   periodsOf,
   type Schedule,
   type ScheduledClass,
@@ -24,15 +25,7 @@ export default function PeriodView({
   const periods = periodsOf(schedule);
   const current = choices.period ?? periods[0];
 
-  const counts = new Map<string, { all: number; inGrade: number }>();
-  for (const student of schedule.students) {
-    for (const id of student.class_ids) {
-      const count = counts.get(id) ?? { all: 0, inGrade: 0 };
-      count.all++;
-      if (student.grade === grade) count.inGrade++;
-      counts.set(id, count);
-    }
-  }
+  const counts = countByClass(schedule, grade);
   const isShown = ({ class_id }: ScheduledClass) =>
     !grade || (counts.get(class_id)?.inGrade ?? 0) > 0;
   const teachers = schedule.teachers.filter(

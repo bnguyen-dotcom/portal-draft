@@ -3,10 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { canSeeSchedules } from "../../../lib/access";
-import { requireUser } from "../../../lib/session";
+import { can, requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
 import { BackLink } from "../../grades/parts";
 import { linkClass, mutedClass } from "../../grades/styles";
+import { saveClassSeats } from "../actions";
 import { loadClassSchool, loadSchedule, scheduleHref } from "../data";
 import {
   countStudents,
@@ -15,6 +16,7 @@ import {
   LoadError,
   StudentNames,
 } from "../parts";
+import SeatsForm from "../seats-form";
 
 export const metadata: Metadata = {
   title: "Class | Portal",
@@ -64,12 +66,25 @@ async function Roster({
       </p>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="text-lg font-semibold">
-          {countStudents(students.length)}
+          {item.seat_limit === null
+            ? countStudents(students.length)
+            : `${students.length} of ${item.seat_limit} seats`}
         </h2>
         <Link href={`/dashboard/grades/${classId}`} className={linkClass}>
           Open gradebook
         </Link>
       </div>
+      {can(user, "assign_classes") &&
+        item.period !== null &&
+        teacher?.is_active && (
+          <div className="mb-4">
+            <SeatsForm
+              save={saveClassSeats.bind(null, school.school_id, classId)}
+              name={item.course_name}
+              seats={item.seat_limit}
+            />
+          </div>
+        )}
       {students.length > 0 ? (
         <StudentNames user={user} students={students} />
       ) : (

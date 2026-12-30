@@ -4,8 +4,10 @@ import { boxClass, linkClass, mutedClass } from "../grades/styles";
 import { studentPath } from "../students/[id]/student-tabs";
 import AssignForm, { type Column } from "./assign-form";
 import { type Schedule, scheduleHref } from "./data";
-import { type Homeroom, loadMoves, readHomerooms } from "./homerooms";
-import { countStudents, failed, formatRoom } from "./parts";
+import { saveSeats } from "./actions";
+import { type Homeroom, readHomerooms } from "./homerooms";
+import Moves from "./moves";
+import { countStudents, formatRoom } from "./parts";
 import SeatsForm from "./seats-form";
 
 const gradeLabel = (grade: string) =>
@@ -20,45 +22,6 @@ const describe = ({ room, seats, students }: Homeroom) =>
   ]
     .filter(Boolean)
     .join(" · ");
-
-async function Moves({ user, schoolId }: { user: User; schoolId: string }) {
-  const moves = await loadMoves(schoolId).catch(failed);
-  return (
-    <section className={`mt-6 p-5 ${boxClass}`}>
-      <h2 className="mb-3 text-lg font-semibold">Recent moves</h2>
-      {!moves ? (
-        <p role="alert" className="text-red-600 dark:text-red-400">
-          Couldn&apos;t load the moves. Please try again later.
-        </p>
-      ) : moves.length === 0 ? (
-        <p>Nobody has been moved yet.</p>
-      ) : (
-        <ul className="divide-y divide-zinc-100 dark:divide-zinc-900">
-          {moves.map((move) => (
-            <li key={move.move_id} className="py-2">
-              <Link
-                href={studentPath(user, move.student_uuid)}
-                className={linkClass}
-              >
-                {move.student}
-              </Link>{" "}
-              <span className="text-sm">
-                {move.from_teacher
-                  ? `from ${move.from_teacher} to ${move.to_teacher}`
-                  : `assigned to ${move.to_teacher}`}
-              </span>
-              <span className={`block break-words ${mutedClass}`}>
-                {[move.moved_on, `by ${move.moved_by}`, move.reason]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
 
 /** An elementary school's teachers, or one grade's students by teacher. */
 export default function HomeroomView({
@@ -183,8 +146,7 @@ export default function HomeroomView({
                   </span>
                   {canEdit && room.is_active && (
                     <SeatsForm
-                      schoolId={schoolId}
-                      teacherId={room.teacher_id}
+                      save={saveSeats.bind(null, schoolId, room.teacher_id)}
                       name={room.name}
                       seats={room.seats}
                     />

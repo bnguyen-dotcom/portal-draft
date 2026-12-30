@@ -8,6 +8,7 @@ import { today } from "../../lib/school-calendar";
 import { can, getUser, type User } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
 import type { SaveState } from "../grades/actions";
+import { isId } from "../grades/data";
 import { enrolledNow, THIS_YEAR } from "./data";
 
 const failed = (message: string): SaveState => ({ message, isError: true });
@@ -175,6 +176,180 @@ export async function assignStudents(
   return saved(`Moved ${count}.`);
 }
 
+/** Class ids are "" for no class: `from` is the one on the page. */
+export type ClassChange = {
+  studentId: string;
+  schoolId: string;
+  period: number;
+  from: string;
+  to: string;
+  reason: string;
+};
+
+/**
+ * Changes, adds or drops a middle or high school student's class in one
+ * period, from today. The class they leave keeps their grades.
+ */
+export async function changeClass(change: ClassChange): Promise<SaveState> {
+  const user = await requireSignedIn();
+  const { studentId, schoolId, period, from, to, reason } = change ?? {};
+  if (
+    !isUuid(String(studentId)) ||
+    typeof schoolId !== "string" ||
+    !Number.isInteger(period) ||
+    period < 1 ||
+    period > 12 ||
+    ![from, to].every((id) => id === "" || isId(String(id))) ||
+    from === to ||
+    typeof reason !== "string"
+  ) {
+    return failed("Choose a class.");
+  }
+  const why = reason.replace(/\s+/g, " ").trim();
+  if (why.length > MAX_REASON) {
+    return failed(`Reasons can be up to ${MAX_REASON} characters.`);
+  }
+  try {
+    if (!(await canAssign(user, schoolId))) return failed(NOT_ALLOWED);
+
+    // One statement, so it all saves with its history or none of it does.
+    const { rows } = await query<{
+      has_target: boolean;
+      is_fresh: boolean;
+      fits: boolean;
+    }>(
+      `WITH enrolled AS MATERIALIZED (
+         SELECT e.student_uuid, e.grade_level
+         FROM ${enrolledNow("$2::text", "$9::date")} e
+       ), target AS MATERIALIZED (
+         SELECT c.class_id, c.teacher_id, c.seat_limit
+         FROM public.classes c JOIN public.teachers t USING (teacher_id)
+         WHERE c.class_id = $5::bigint AND c.school_id = $2::text
+           AND c.school_year = ${THIS_YEAR} AND c.period = $3::smallint
+           AND t.is_active
+       ), current AS MATERIALIZED (
+         SELECT c.class_id, c.teacher_id
+         FROM public.student_classes g JOIN public.classes c USING (class_id)
+         WHERE g.student_uuid = $1::uuid AND g.left_on IS NULL
+           AND c.school_id = $2::text AND c.school_year = ${THIS_YEAR}
+           AND c.period = $3::smallint
+       ), checked AS MATERIALIZED (
+         SELECT *, has_target AND is_fresh AND fits AS ok FROM (SELECT
+           $5::bigint IS NULL OR EXISTS (SELECT 1 FROM target) AS has_target,
+           EXISTS (
+             SELECT 1 FROM enrolled WHERE student_uuid = $1::uuid
+               AND grade_level ~ '^([6-9]|1[0-2])$'
+           ) AND CASE WHEN $4::bigint IS NULL
+             THEN NOT EXISTS (SELECT 1 FROM current)
+             ELSE EXISTS (SELECT 1 FROM current WHERE class_id = $4::bigint)
+           END AS is_fresh,
+           -- Going over the limit needs a reason.
+           $6::text IS NOT NULL OR coalesce((
+             SELECT count(*) FROM public.student_classes g
+             JOIN enrolled e USING (student_uuid)
+             WHERE g.class_id = $5::bigint AND g.left_on IS NULL
+           ) < (SELECT seat_limit FROM target), true) AS fits) c
+       ), logged AS (
+         INSERT INTO public.class_moves (student_uuid, move_number, school_id,
+           school_year, from_teacher_id, to_teacher_id, from_class_id,
+           to_class_id, moved_on, reason, user_id, moved_by)
+         SELECT $1::uuid, 1 + (SELECT coalesce(max(m.move_number), 0)
+             FROM public.class_moves m WHERE m.student_uuid = $1::uuid),
+           $2::text, ${THIS_YEAR},
+           (SELECT teacher_id FROM current WHERE class_id = $4::bigint),
+           (SELECT teacher_id FROM target), $4::bigint, $5::bigint, $9::date,
+           $6::text, $7::text, $8::text
+         FROM checked WHERE ok
+       ), closed AS (
+         -- This includes classes at a school they've left.
+         UPDATE public.student_classes g SET left_on = $9::date
+         FROM checked, public.classes c
+         WHERE ok AND g.student_uuid = $1::uuid AND g.left_on IS NULL
+           AND c.class_id = g.class_id AND c.school_year = ${THIS_YEAR}
+           AND (c.class_id = $4::bigint OR c.school_id <> $2::text)
+       ), opened AS (
+         INSERT INTO public.student_classes (student_uuid, class_id)
+         SELECT $1::uuid, t.class_id FROM target t, checked WHERE ok
+         ON CONFLICT (student_uuid, class_id) DO UPDATE SET left_on = NULL
+       )
+       SELECT has_target, is_fresh, fits FROM checked`,
+      [
+        studentId,
+        schoolId,
+        period,
+        from || null,
+        to || null,
+        why || null,
+        user.id,
+        user.username,
+        today(),
+      ],
+    );
+    const [{ has_target, is_fresh, fits }] = rows;
+    if (!has_target) return failed("That class isn't in this period.");
+    if (!is_fresh) return failed(CHANGED);
+    if (!fits) return failed("That class is full. To go over, give a reason.");
+    await logAccess(user, "Changed schedule", {
+      studentId,
+      detail: `Period ${period}: class ${from || "none"} to ${to || "none"}`,
+    });
+  } catch (error) {
+    const { code } = error as { code?: string };
+    // Two people changed the same student at the same moment.
+    if (code === "23505") return failed(CHANGED);
+    console.error("Changing a class failed:", code ?? "no error code");
+    return failed(COULD_NOT_SAVE);
+  }
+  revalidatePath("/dashboard", "layout");
+  return saved("Saved.");
+}
+
+/** Reads a seat limit: null for none, or undefined if it isn't valid. */
+function readSeats(formData: FormData) {
+  const text = String(formData.get("seats") ?? "").trim();
+  if (text === "") return null;
+  const seats = /^\d{1,3}$/.test(text) ? Number(text) : 0;
+  return seats >= 1 && seats <= 100 ? seats : undefined;
+}
+const BAD_SEATS = "Enter 1 to 100, or leave it empty.";
+
+/** Sets the most students a class with a period should have, or no limit. */
+export async function saveClassSeats(
+  schoolId: string,
+  classId: string,
+  _previous: SaveState,
+  formData: FormData,
+): Promise<SaveState> {
+  const user = await requireSignedIn();
+  if (typeof schoolId !== "string" || !isId(String(classId))) {
+    return failed("That request isn't valid.");
+  }
+  const seats = readSeats(formData);
+  if (seats === undefined) return failed(BAD_SEATS);
+  try {
+    if (!(await canAssign(user, schoolId))) return failed(NOT_ALLOWED);
+    const { rows } = await query(
+      `UPDATE public.classes SET seat_limit = $3::smallint
+       WHERE class_id = $2::bigint AND school_id = $1::text
+         AND school_year = ${THIS_YEAR} AND period IS NOT NULL
+       RETURNING class_id`,
+      [schoolId, classId, seats],
+    );
+    if (rows.length === 0) return failed("That class isn't at this school.");
+    await logAccess(user, "Changed seats", {
+      detail: `${seats ?? "No limit"}, class ${classId}`,
+    });
+  } catch (error) {
+    console.error(
+      "Saving seats failed:",
+      (error as { code?: string }).code ?? "no error code",
+    );
+    return failed(COULD_NOT_SAVE);
+  }
+  revalidatePath("/dashboard", "layout");
+  return saved("Saved.");
+}
+
 /** Sets the most students an elementary teacher should have, or no limit. */
 export async function saveSeats(
   schoolId: string,
@@ -183,14 +358,11 @@ export async function saveSeats(
   formData: FormData,
 ): Promise<SaveState> {
   const user = await requireSignedIn();
-  const text = String(formData.get("seats") ?? "").trim();
-  const seats = text === "" ? null : Number(text);
   if (typeof schoolId !== "string" || !isUuid(String(teacherId))) {
     return failed("That request isn't valid.");
   }
-  if (seats !== null && !(/^\d+$/.test(text) && seats >= 1 && seats <= 100)) {
-    return failed("Enter 1 to 100, or leave it empty.");
-  }
+  const seats = readSeats(formData);
+  if (seats === undefined) return failed(BAD_SEATS);
   try {
     if (!(await canAssign(user, schoolId))) return failed(NOT_ALLOWED);
     const { rows } = await query(

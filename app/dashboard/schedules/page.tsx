@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Form from "next/form";
+import Link from "next/link";
 import { Suspense } from "react";
 import { canSeeSchedules } from "../../lib/access";
 import { hasPeriods } from "../../lib/attendance-kinds";
@@ -7,10 +8,18 @@ import { requireUser } from "../../lib/session";
 import { NoAccess, setupMessage } from "../allowed";
 import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
 import { compareGrades } from "../student-filters";
-import { loadSchedule, loadSchools, periodsOf } from "./data";
+import {
+  type Choices,
+  loadSchedule,
+  loadSchools,
+  periodsOf,
+  scheduleHref,
+} from "./data";
 import HomeroomView from "./homeroom-view";
 import { failed, LoadError } from "./parts";
+import Moves from "./moves";
 import PeriodView from "./period-view";
+import StudentView from "./student-view";
 
 export const metadata: Metadata = {
   title: "Schedules | Portal",
@@ -78,11 +87,18 @@ async function Schedules({
     schedule &&
     periodsOf(schedule).find((item) => String(item) === requested.period);
 
+  const view =
+    school?.has_periods && requested.view === "students"
+      ? "students"
+      : undefined;
+  const search =
+    typeof requested.q === "string" ? requested.q.trim().slice(0, 100) : "";
+
   return (
     <>
       {(schools.length > 1 || schools[0].has_periods) && (
         <Form
-          key={[school?.school_id, teacher, grade].join()}
+          key={[school?.school_id, view, teacher, grade, search].join()}
           action="/dashboard/schedules"
           className="mb-6 flex flex-wrap items-end gap-3"
         >
@@ -102,16 +118,31 @@ async function Schedules({
           )}
           {school?.has_periods && schedule && (
             <>
-              <Select
-                name="teacher"
-                label="Teacher"
-                value={teacher}
-                empty="All teachers"
-                options={schedule.teachers.map((item) => ({
-                  value: item.teacher_id,
-                  label: item.name,
-                }))}
-              />
+              {view ? (
+                <>
+                  <input type="hidden" name="view" value={view} />
+                  <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+                    Name or ID
+                    <input
+                      name="q"
+                      type="search"
+                      defaultValue={search}
+                      className={inputClass}
+                    />
+                  </label>
+                </>
+              ) : (
+                <Select
+                  name="teacher"
+                  label="Teacher"
+                  value={teacher}
+                  empty="All teachers"
+                  options={schedule.teachers.map((item) => ({
+                    value: item.teacher_id,
+                    label: item.name,
+                  }))}
+                />
+              )}
               <Select
                 name="grade"
                 label="Grade"
@@ -125,7 +156,7 @@ async function Schedules({
             </>
           )}
           <button type="submit" className={secondaryClass}>
-            Show classes
+            {view ? "Show students" : "Show classes"}
           </button>
         </Form>
       )}
@@ -134,7 +165,30 @@ async function Schedules({
           <p className={`mb-4 ${mutedClass}`}>
             {school.school_name} · {schedule.year}
           </p>
-          {school.has_periods ? (
+          {school.has_periods && (
+            <nav aria-label="View" className="mb-6 flex gap-2">
+              {([undefined, "students"] as Choices["view"][]).map((item) => (
+                <Link
+                  key={item ?? ""}
+                  href={scheduleHref(school.school_id, { view: item, grade })}
+                  aria-current={item === view ? "page" : undefined}
+                  className={`rounded-lg px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                    item === view
+                      ? "bg-blue-600 text-white"
+                      : "hover:bg-zinc-200 dark:hover:bg-zinc-900"
+                  }`}
+                >
+                  {item ? "By student" : "By period"}
+                </Link>
+              ))}
+            </nav>
+          )}
+          {view ? (
+            <>
+              <StudentView schedule={schedule} grade={grade} search={search} />
+              <Moves user={user} schoolId={school.school_id} />
+            </>
+          ) : school.has_periods ? (
             <PeriodView
               schoolId={school.school_id}
               schedule={schedule}

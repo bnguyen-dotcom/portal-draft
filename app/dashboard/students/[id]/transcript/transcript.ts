@@ -16,6 +16,8 @@ type TranscriptClass = {
   subject: string | null;
   is_ap: boolean;
   ag_category: string | null;
+  /** The day they left the class, if they have. */
+  left_on: string | null;
 };
 
 const showGrade = (grade: number | null) =>
@@ -44,7 +46,7 @@ export async function buildTranscript(id: string, today: string) {
     // Only high school classes have credits.
     query<TranscriptClass>(
       `SELECT c.school_year, sc.school_name, c.course_name, c.grading_scale,
-         c.credits, g.fall_grade, g.spring_grade, g.final_grade,
+         c.credits, g.fall_grade, g.spring_grade, g.final_grade, g.left_on,
          o.subject, coalesce(o.is_ap, false) AS is_ap, o.ag_category,
          c.school_year = (SELECT max(school_year) FROM public.classes)
            AS is_current,
@@ -58,6 +60,9 @@ export async function buildTranscript(id: string, today: string) {
        LEFT JOIN public.courses o
          ON o.district_id = sc.district_id AND o.course_name = c.course_name
        WHERE g.student_uuid = $1 AND c.credits IS NOT NULL
+         -- A class they left is only listed if they were graded there.
+         AND (g.left_on IS NULL OR coalesce(g.fall_grade, g.spring_grade,
+           g.final_grade) IS NOT NULL)
        ORDER BY c.school_year, sc.school_name, c.period, c.class_id`,
       [id],
     ),
@@ -129,9 +134,11 @@ export async function buildTranscript(id: string, today: string) {
           showGrade(item.fall_grade),
           showGrade(item.spring_grade),
           item.final_grade === null
-            ? is_current
-              ? "In progress"
-              : "No grade"
+            ? item.left_on
+              ? "Left class"
+              : is_current
+                ? "In progress"
+                : "No grade"
             : showGrade(item.final_grade),
           item.final_grade === null && is_current
             ? "–"
@@ -158,7 +165,10 @@ export async function buildTranscript(id: string, today: string) {
   const subjects = Map.groupBy(classes, (item) => item.subject ?? "Other");
   const inProgress = (list: TranscriptClass[]) =>
     list
-      .filter((item) => item.is_current && item.final_grade === null)
+      .filter(
+        (item) =>
+          item.is_current && item.final_grade === null && !item.left_on,
+      )
       .reduce((sum, item) => sum + Number(item.credits), 0);
   const sum = (list: TranscriptClass[]) =>
     list.reduce((credits, item) => credits + earned(item), 0);

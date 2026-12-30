@@ -11,6 +11,7 @@ import {
   loadSchools,
   periodsOf,
   scheduleHref,
+  studentScheduleHref,
   withoutClass,
 } from "../data";
 import { countStudents, failed, LoadError, StudentNames } from "../parts";
@@ -58,7 +59,11 @@ async function Missing({
           .join(" · ")}
       </p>
       {students.length > 0 ? (
-        <StudentNames user={user} students={students} />
+        <StudentNames
+          user={user}
+          students={students}
+          href={(id) => studentScheduleHref(id, period)}
+        />
       ) : (
         <p>Everyone has a class in this period.</p>
       )}
