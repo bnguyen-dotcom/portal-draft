@@ -202,10 +202,10 @@ export async function deleteAssignment(
            AND a.term = $2::text AND ${isPlannable()}
        ), logged AS (
          INSERT INTO public.grade_changes (class_id, student_uuid, item,
-           old_value, new_value, reason, user_id, changed_by)
+           old_value, new_value, reason, user_id, changed_by, assignment_id)
          SELECT $1::bigint, s.student_uuid, t.title,
            coalesce(s.status, s.score::float8::text), NULL,
-           'Assignment deleted', $6, $7
+           'Assignment deleted', $6, $7, t.assignment_id
          FROM target t JOIN public.assignment_scores s USING (assignment_id)
        ), deleted AS (
          DELETE FROM public.assignments a USING target t
@@ -285,9 +285,9 @@ export async function saveScores(
          ) AS ok
        ), logged AS (
          INSERT INTO public.grade_changes (class_id, student_uuid, item,
-           old_value, new_value, user_id, changed_by)
+           old_value, new_value, user_id, changed_by, assignment_id)
          SELECT $1::bigint, student, $7, nullif(old, ''), nullif(value, ''),
-           $8, $9
+           $8, $9, $5::bigint
          FROM input, checked WHERE ok AND value <> old
        ), removed AS (
          DELETE FROM public.assignment_scores s USING input i, checked

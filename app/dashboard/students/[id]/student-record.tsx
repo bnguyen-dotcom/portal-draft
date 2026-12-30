@@ -10,6 +10,7 @@ import Card from "./card";
 import PhotoControls from "./photo-controls";
 import StudentAssignments from "./student-assignments";
 import StudentAttendance from "./student-attendance";
+import StudentChanges from "./student-changes";
 import StudentClasses from "./student-classes";
 import StudentDashboard from "./student-dashboard";
 import StudentDocuments from "./student-documents";
@@ -174,15 +175,26 @@ export default async function StudentRecord({
       </div>
 
       {isFamily(user.group) && can(user, "grades") && (
-        <Suspense
-          fallback={
-            <Card title="To do">
-              <p>Loading…</p>
-            </Card>
-          }
-        >
-          <StudentDashboard studentId={id} />
-        </Suspense>
+        <>
+          <Suspense
+            fallback={
+              <Card title="To do">
+                <p>Loading…</p>
+              </Card>
+            }
+          >
+            <StudentDashboard studentId={id} />
+          </Suspense>
+          <Suspense
+            fallback={
+              <Card title="Recent changes">
+                <p>Loading…</p>
+              </Card>
+            }
+          >
+            <StudentChanges studentId={id} />
+          </Suspense>
+        </>
       )}
 
       <Card title="Student">
