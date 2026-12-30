@@ -14,6 +14,7 @@ import {
   loadSchools,
   periodsOf,
   scheduleHref,
+  withoutHomerooms,
 } from "./data";
 import HomeroomView from "./homeroom-view";
 import { failed, LoadError } from "./parts";
@@ -69,9 +70,22 @@ async function Schedules({
   const school =
     schools.find((item) => item.school_id === requested.school) ??
     (schools.length === 1 ? schools[0] : undefined);
-  const schedule =
+  const everything =
     school && (await loadSchedule(school.school_id).catch(failed));
-  if (school && !schedule) return <LoadError />;
+  if (school && !everything) return <LoadError />;
+
+  // A K-8 school has all three views. Others have only what fits them.
+  const view = !school?.has_periods
+    ? school && "elementary"
+    : requested.view === "students"
+      ? "students"
+      : requested.view === "elementary" && school.has_homerooms
+        ? "elementary"
+        : undefined;
+  const schedule =
+    everything && school.has_homerooms && view !== "elementary"
+      ? withoutHomerooms(everything)
+      : everything;
 
   // A teacher or grade from another school is ignored.
   const grades = [
@@ -87,10 +101,6 @@ async function Schedules({
     schedule &&
     periodsOf(schedule).find((item) => String(item) === requested.period);
 
-  const view =
-    school?.has_periods && requested.view === "students"
-      ? "students"
-      : undefined;
   const search =
     typeof requested.q === "string" ? requested.q.trim().slice(0, 100) : "";
 
@@ -116,21 +126,19 @@ async function Schedules({
           ) : (
             <input type="hidden" name="school" value={schools[0].school_id} />
           )}
-          {school?.has_periods && schedule && (
+          {view && <input type="hidden" name="view" value={view} />}
+          {view !== "elementary" && schedule && (
             <>
               {view ? (
-                <>
-                  <input type="hidden" name="view" value={view} />
-                  <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-                    Name or ID
-                    <input
-                      name="q"
-                      type="search"
-                      defaultValue={search}
-                      className={inputClass}
-                    />
-                  </label>
-                </>
+                <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+                  Name or ID
+                  <input
+                    name="q"
+                    type="search"
+                    defaultValue={search}
+                    className={inputClass}
+                  />
+                </label>
               ) : (
                 <Select
                   name="teacher"
@@ -156,7 +164,7 @@ async function Schedules({
             </>
           )}
           <button type="submit" className={secondaryClass}>
-            {view ? "Show students" : "Show classes"}
+            {view === "students" ? "Show students" : "Show classes"}
           </button>
         </Form>
       )}
@@ -167,7 +175,13 @@ async function Schedules({
           </p>
           {school.has_periods && (
             <nav aria-label="View" className="mb-6 flex gap-2">
-              {([undefined, "students"] as Choices["view"][]).map((item) => (
+              {(
+                [
+                  ...(school.has_homerooms ? ["elementary"] : []),
+                  undefined,
+                  "students",
+                ] as Choices["view"][]
+              ).map((item) => (
                 <Link
                   key={item ?? ""}
                   href={scheduleHref(school.school_id, { view: item, grade })}
@@ -178,17 +192,21 @@ async function Schedules({
                       : "hover:bg-zinc-200 dark:hover:bg-zinc-900"
                   }`}
                 >
-                  {item ? "By student" : "By period"}
+                  {item === "elementary"
+                    ? "Elementary"
+                    : item
+                      ? "By student"
+                      : "By period"}
                 </Link>
               ))}
             </nav>
           )}
-          {view ? (
+          {view === "students" ? (
             <>
               <StudentView schedule={schedule} grade={grade} search={search} />
               <Moves user={user} schoolId={school.school_id} />
             </>
-          ) : school.has_periods ? (
+          ) : !view ? (
             <PeriodView
               schoolId={school.school_id}
               schedule={schedule}

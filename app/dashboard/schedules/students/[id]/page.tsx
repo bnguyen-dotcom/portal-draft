@@ -46,7 +46,9 @@ async function StudentGrid({
   }
   const { school_id: schoolId, school_name, grade } = school;
   // Elementary students get a teacher rather than a class for each period.
-  if (!hasPeriods(grade)) redirect(scheduleHref(schoolId, { grade }));
+  if (!hasPeriods(grade)) {
+    redirect(scheduleHref(schoolId, { view: "elementary", grade }));
+  }
 
   const [schedule, finished] = await Promise.all([
     loadSchedule(schoolId).catch(failed),

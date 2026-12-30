@@ -25,25 +25,33 @@ export const enrolledNow = (school: string, day: string) => `(
 export type School = {
   school_id: string;
   school_name: string;
-  /** Middle and high schools have periods. Elementary schools don't. */
+  /** It has grade 6 or above, where each period is a different class. */
   has_periods: boolean;
+  /** It has elementary grades, where one teacher has the students all day. */
+  has_homerooms: boolean;
 };
 
 /** The schools this person may see. */
 export async function loadSchools(user: User) {
   const params: unknown[] = [];
   const { rows } = await query<
-    Omit<School, "has_periods"> & { highest_grade: string | null }
+    Pick<School, "school_id" | "school_name"> &
+      Record<"lowest_grade" | "highest_grade", string | null>
   >(
-    `SELECT school_id, school_name, highest_grade FROM public.schools s
+    `SELECT school_id, school_name, lowest_grade, highest_grade
+     FROM public.schools s
      WHERE ${visibleSchools(user, "s.school_id", params)}
      ORDER BY school_name`,
     params,
   );
-  return rows.map(({ highest_grade, ...school }) => ({
-    ...school,
-    has_periods: hasPeriods(highest_grade ?? ""),
-  }));
+  return rows.map(({ lowest_grade, highest_grade, ...school }) => {
+    const has_periods = hasPeriods(highest_grade ?? "");
+    return {
+      ...school,
+      has_periods,
+      has_homerooms: !has_periods || !hasPeriods(lowest_grade ?? "6"),
+    };
+  });
 }
 
 export type ScheduledClass = {
@@ -117,6 +125,22 @@ export async function loadSchedule(schoolId: string) {
 }
 export type Schedule = Awaited<ReturnType<typeof loadSchedule>>;
 
+/** A K-8 school's classes with periods, leaving its elementary teachers out. */
+export function withoutHomerooms(schedule: Schedule): Schedule {
+  const homerooms = new Set(
+    schedule.classes
+      .filter(({ period }) => period === null)
+      .map(({ teacher_id }) => teacher_id),
+  );
+  return {
+    ...schedule,
+    classes: schedule.classes.filter(({ period }) => period !== null),
+    teachers: schedule.teachers.filter(
+      ({ teacher_id }) => !homerooms.has(teacher_id),
+    ),
+  };
+}
+
 /** The periods to show: the usual six, or more if a school has them. */
 export function periodsOf({ classes }: Schedule) {
   const last = Math.max(
@@ -161,7 +185,7 @@ export function withoutClass(
 export async function loadClassSchool(user: User, classId: string) {
   if (!/^\d{1,15}$/.test(classId)) return null;
   const params: unknown[] = [classId];
-  const { rows } = await query<Omit<School, "has_periods">>(
+  const { rows } = await query<Pick<School, "school_id" | "school_name">>(
     `SELECT sc.school_id, sc.school_name
      FROM public.classes c JOIN public.schools sc USING (school_id)
      WHERE c.class_id = $1
@@ -203,7 +227,7 @@ export async function loadCredits(studentId: string) {
 }
 
 export type Choices = {
-  view?: "students";
+  view?: "students" | "elementary";
   teacher?: string;
   grade?: string;
   period?: number;

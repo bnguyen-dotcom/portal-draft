@@ -64,7 +64,7 @@ export default function HomeroomView({
         {[undefined, ...grades].map((item) => (
           <Link
             key={item ?? ""}
-            href={scheduleHref(schoolId, { grade: item })}
+            href={scheduleHref(schoolId, { view: "elementary", grade: item })}
             aria-current={item === grade ? "page" : undefined}
             className={`rounded-lg px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-600 ${
               item === grade
@@ -133,7 +133,10 @@ export default function HomeroomView({
                       {room.grades.map((item) => (
                         <span key={item}>
                           <Link
-                            href={scheduleHref(schoolId, { grade: item })}
+                            href={scheduleHref(schoolId, {
+                              view: "elementary",
+                              grade: item,
+                            })}
                             className={linkClass}
                           >
                             {gradeLabel(item)}
@@ -169,7 +172,10 @@ export default function HomeroomView({
                     count > 0 && (
                       <li key={item}>
                         <Link
-                          href={scheduleHref(schoolId, { grade: item })}
+                          href={scheduleHref(schoolId, {
+                              view: "elementary",
+                              grade: item,
+                            })}
                           className={linkClass}
                         >
                           {gradeLabel(item)}
