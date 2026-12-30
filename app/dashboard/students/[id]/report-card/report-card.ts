@@ -11,6 +11,8 @@ type ReportClass = GradedClass & {
   teacher: string;
   fall_grade: number | null;
   spring_grade: number | null;
+  fall_comment: string | null;
+  spring_comment: string | null;
 };
 
 const formatLevel = (level: string | null) =>
@@ -48,6 +50,7 @@ export async function buildReportCard(
       `SELECT sc.school_name, c.course_name, c.period, c.grading_scale,
          c.credits, t.first_name || ' ' || t.last_name AS teacher,
          g.fall_grade, g.spring_grade, g.final_grade,
+         mf.comment AS fall_comment, ms.comment AS spring_comment,
          (SELECT e.grade_level FROM public.enrollments e
           WHERE e.student_uuid = g.student_uuid
             AND e.school_year = c.school_year AND e.school_id = c.school_id
@@ -56,6 +59,10 @@ export async function buildReportCard(
        JOIN public.classes c USING (class_id)
        JOIN public.schools sc USING (school_id)
        JOIN public.teachers t USING (teacher_id)
+       LEFT JOIN public.grade_comments mf ON mf.class_id = g.class_id
+         AND mf.student_uuid = g.student_uuid AND mf.term = 'fall'
+       LEFT JOIN public.grade_comments ms ON ms.class_id = g.class_id
+         AND ms.student_uuid = g.student_uuid AND ms.term = 'spring'
        WHERE g.student_uuid = $1 AND c.school_year = $2
        ORDER BY sc.school_name, c.period, c.class_id`,
       [id, school_year],
@@ -98,6 +105,21 @@ export async function buildReportCard(
         formatGrade(item.final_grade, item.grading_scale),
       ]),
     );
+  }
+
+  const comments = classes.flatMap((item) =>
+    ([
+      ["Fall", item.fall_comment],
+      ["Spring", item.spring_comment],
+    ] as const).flatMap(([term, comment]) =>
+      comment
+        ? [`${item.course_name}, ${term} (${item.teacher}): ${comment}`]
+        : [],
+    ),
+  );
+  if (comments.length > 0) {
+    pdf.heading("Teacher comments");
+    for (const comment of comments) pdf.paragraph(comment);
   }
 
   const attendance = summaries.filter(

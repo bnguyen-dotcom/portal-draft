@@ -86,6 +86,17 @@ async function StudentGrades({
             );
           })}
         </dl>
+        {([
+          ["Fall", student.fall_comment],
+          ["Spring", student.spring_comment],
+        ] as const).map(
+          ([label, comment]) =>
+            comment && (
+              <p key={label} className="mt-4 text-sm break-words">
+                <span className="font-medium">{label} comment:</span> {comment}
+              </p>
+            ),
+        )}
       </Card>
 
       {can(user, "correct_grades") && (

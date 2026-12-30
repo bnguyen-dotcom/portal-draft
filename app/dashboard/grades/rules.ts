@@ -30,6 +30,8 @@ export function readScore(
   return String(Number(value));
 }
 
+export const MAX_COMMENT = 500;
+
 /** Reads a term or final grade. Returns undefined if it isn't valid. */
 export function readGrade(text: string, scale: Scale) {
   const value = text.trim();

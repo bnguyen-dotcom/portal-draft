@@ -145,6 +145,22 @@ async function Gradebook({
         </section>
       )}
 
+      {term !== "final" && (
+        <p className="mb-6">
+          <Link
+            href={`/dashboard/grades/${classId}/comments?term=${term}`}
+            className={linkClass}
+          >
+            {termLabels[term]} comments
+          </Link>{" "}
+          <span className={mutedClass}>
+            {canEdit
+              ? "Write a comment for each student's report card"
+              : "See what the teacher wrote for report cards"}
+          </span>
+        </p>
+      )}
+
       <GradesForm
         key={term}
         classId={classId}

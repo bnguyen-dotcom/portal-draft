@@ -134,7 +134,7 @@ export const permissions = {
   },
   enter_grades: {
     label: "Enter grades",
-    hint: "Assignments, scores and grades in their own classes, until the term closes",
+    hint: "Assignments, scores, grades and comments in their own classes, until the term closes",
     changes: true,
     needs: ["students", "grades"],
     defaults: ["teacher"],

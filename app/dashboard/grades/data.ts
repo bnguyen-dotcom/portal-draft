@@ -117,6 +117,30 @@ export async function loadGradebook(user: User, classId: string, term: Term) {
   return { assignments: assignments.rows, students: students.rows };
 }
 
+/** Everyone in a class, with their grade and comment for a term. */
+export async function loadComments(user: User, classId: string, term: Term) {
+  const params: unknown[] = [classId, term];
+  const { rows } = await query<{
+    id: string;
+    name: string;
+    grade: number | null;
+    value: string;
+  }>(
+    `SELECT s.id, s.last_name || ', ' || s.first_name AS name,
+       CASE $2::text WHEN 'fall' THEN g.fall_grade ELSE g.spring_grade END
+         AS grade,
+       coalesce(m.comment, '') AS value
+     FROM public.student_classes g
+     JOIN public.students s ON s.id = g.student_uuid
+     LEFT JOIN public.grade_comments m ON m.class_id = g.class_id
+       AND m.student_uuid = g.student_uuid AND m.term = $2::text
+     WHERE g.class_id = $1 AND ${visibleStudents(user, "s.id", params)}
+     ORDER BY s.last_name, s.first_name, s.id`,
+    params,
+  );
+  return rows;
+}
+
 export type Change = {
   change_id: string;
   changed_at: string;
@@ -135,9 +159,20 @@ export async function loadStudentGrades(
 ) {
   if (!(await canSeeStudent(user, studentId))) return null;
   const [grades, work, changes] = await Promise.all([
-    query<Omit<RosterStudent, "scores">>(
+    query<
+      Omit<RosterStudent, "scores"> & {
+        fall_comment: string | null;
+        spring_comment: string | null;
+      }
+    >(
       `SELECT s.id, s.first_name || ' ' || s.last_name AS name, s.student_id,
-         g.fall_grade AS fall, g.spring_grade AS spring, g.final_grade AS final
+         g.fall_grade AS fall, g.spring_grade AS spring, g.final_grade AS final,
+         (SELECT comment FROM public.grade_comments m
+          WHERE m.class_id = $1 AND m.student_uuid = $2 AND m.term = 'fall')
+           AS fall_comment,
+         (SELECT comment FROM public.grade_comments m
+          WHERE m.class_id = $1 AND m.student_uuid = $2 AND m.term = 'spring')
+           AS spring_comment
        FROM public.student_classes g
        JOIN public.students s ON s.id = g.student_uuid
        WHERE g.class_id = $1 AND g.student_uuid = $2`,

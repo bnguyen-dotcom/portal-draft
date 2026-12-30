@@ -12,6 +12,7 @@ import {
   type GradeTerm,
   isGradeTerm,
   isTerm,
+  MAX_COMMENT,
   readGrade,
   readScore,
   termLabels,
@@ -56,7 +57,7 @@ async function loadEditable(user: User, classId: string, term: GradeTerm) {
   if (state === "unset") {
     return "An admin needs to set this year's grading periods first.";
   }
-  return `${label} grades are closed. Ask the school office to correct one.`;
+  return `${label} grades are closed. Ask the school office if something needs correcting.`;
 }
 
 /**
@@ -406,6 +407,81 @@ export async function saveGrades(
     });
   } catch (error) {
     logError("Saving grades", error);
+    return failed(COULD_NOT_SAVE);
+  }
+  revalidatePath("/dashboard", "layout");
+  return saved();
+}
+
+/** Saves a class's comments for a term, until the term closes. */
+export async function saveComments(
+  classId: string,
+  term: string,
+  changes: ScoreChange[],
+): Promise<SaveState> {
+  const user = await requireSignedIn();
+  if (!isTerm(term) || !isChangeList(changes)) {
+    return failed("That request isn't valid.");
+  }
+  if (changes.length === 0) return saved("Nothing changed.");
+  // Line breaks become spaces, because report cards print each on one line.
+  const input = changes.map((change) => ({
+    ...change,
+    value: change.value.replace(/\s+/g, " ").trim(),
+  }));
+  if (input.some(({ value }) => value.length > MAX_COMMENT)) {
+    return failed(`Comments can be up to ${MAX_COMMENT} characters.`);
+  }
+  try {
+    const item = await loadEditable(user, classId, term);
+    if (typeof item === "string") return failed(item);
+    const { rows } = await query<{ ok: boolean }>(
+      `WITH input AS (
+         SELECT * FROM jsonb_to_recordset($5::jsonb)
+           AS x(student uuid, value text, old text)
+       ), checked AS (
+         SELECT ${isEditable} AND NOT EXISTS (
+           SELECT 1 FROM input i
+           LEFT JOIN public.grade_comments m ON m.class_id = $1::bigint
+             AND m.student_uuid = i.student AND m.term = $2::text
+           WHERE coalesce(m.comment, '') <> i.old
+             OR NOT EXISTS (SELECT 1 FROM public.student_classes g
+               WHERE g.class_id = $1::bigint AND g.student_uuid = i.student)
+         ) AS ok
+       ), logged AS (
+         INSERT INTO public.grade_changes (class_id, student_uuid, item,
+           old_value, new_value, user_id, changed_by)
+         SELECT $1::bigint, student, $6, nullif(old, ''), nullif(value, ''),
+           $7, $8
+         FROM input, checked WHERE ok AND value <> old
+       ), removed AS (
+         DELETE FROM public.grade_comments m USING input i, checked
+         WHERE ok AND i.value = '' AND m.class_id = $1::bigint
+           AND m.student_uuid = i.student AND m.term = $2::text
+       ), written AS (
+         INSERT INTO public.grade_comments
+           (class_id, student_uuid, term, comment, updated_by)
+         SELECT $1::bigint, student, $2::text, value, $8
+         FROM input, checked WHERE ok AND value <> ''
+         ON CONFLICT (student_uuid, class_id, term) DO UPDATE SET
+           comment = excluded.comment, updated_by = excluded.updated_by,
+           updated_at = now()
+       )
+       SELECT ok FROM checked`,
+      [
+        ...editableParams(user, classId, term),
+        JSON.stringify(input),
+        `${termLabels[term]} comment`,
+        user.id,
+        user.username,
+      ],
+    );
+    if (!rows[0].ok) return failed(CHANGED);
+    await logAccess(user, "Wrote comments", {
+      detail: `${item.course_name}, class ${classId}: ${termLabels[term]}, ${changes.length} changed`,
+    });
+  } catch (error) {
+    logError("Saving comments", error);
     return failed(COULD_NOT_SAVE);
   }
   revalidatePath("/dashboard", "layout");

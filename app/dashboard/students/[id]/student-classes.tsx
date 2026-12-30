@@ -15,6 +15,8 @@ type StudentClass = GradedClass & {
   teacher: string;
   fall_grade: number | null;
   spring_grade: number | null;
+  fall_comment: string | null;
+  spring_comment: string | null;
   /** Whether this person can open the class's gradebook. */
   can_open: boolean;
 };
@@ -41,10 +43,15 @@ async function loadClasses(studentId: string, user: User) {
     query<StudentClass>(
       `SELECT c.class_id, c.school_year, c.course_name, c.period, c.room,
          c.grading_scale, c.credits, t.first_name || ' ' || t.last_name AS teacher,
-         g.fall_grade, g.spring_grade, g.final_grade, ${canOpen} AS can_open
+         g.fall_grade, g.spring_grade, g.final_grade, ${canOpen} AS can_open,
+         mf.comment AS fall_comment, ms.comment AS spring_comment
        FROM public.student_classes g
        JOIN public.classes c USING (class_id)
        JOIN public.teachers t USING (teacher_id)
+       LEFT JOIN public.grade_comments mf ON mf.class_id = g.class_id
+         AND mf.student_uuid = g.student_uuid AND mf.term = 'fall'
+       LEFT JOIN public.grade_comments ms ON ms.class_id = g.class_id
+         AND ms.student_uuid = g.student_uuid AND ms.term = 'spring'
        WHERE g.student_uuid = $1
        ORDER BY c.period, c.class_id`,
       params,
@@ -133,6 +140,33 @@ const DownloadLink = ({
     {children}
   </a>
 );
+
+function Comments({ classes }: { classes: StudentClass[] }) {
+  const comments = classes.flatMap((item) =>
+    ([
+      ["Fall", item.fall_comment],
+      ["Spring", item.spring_comment],
+    ] as const).flatMap(([term, comment]) =>
+      comment ? [{ ...item, term, comment }] : [],
+    ),
+  );
+  if (comments.length === 0) return null;
+  return (
+    <>
+      <h3 className="mt-6 mb-2 font-semibold">Teacher comments</h3>
+      <ul className="flex flex-col gap-3 text-sm">
+        {comments.map(({ class_id, course_name, teacher, term, comment }) => (
+          <li key={`${class_id} ${term}`} className="break-words">
+            <span className="block text-zinc-600 dark:text-zinc-400">
+              {course_name} · {term} · {teacher}
+            </span>
+            {comment}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 function Credits({ label, classes }: { label: string; classes: GradedClass[] }) {
   const summary = summarizeCredits(classes);
@@ -223,6 +257,7 @@ export default async function StudentClasses({
         ) : (
           <p>No grades for this school year.</p>
         )}
+        <Comments classes={currentClasses} />
         <div className="flex flex-wrap gap-3">
           {can(user, "report_cards") && currentClasses.length > 0 && (
             <DownloadLink href={reportCard(current!.school_year)}>
@@ -273,6 +308,7 @@ export default async function StudentClasses({
                   ) : (
                     <p className="text-sm">No grades recorded.</p>
                   )}
+                  <Comments classes={yearClasses} />
                   {can(user, "report_cards") && yearClasses.length > 0 && (
                     <DownloadLink href={reportCard(year.school_year)}>
                       Download {year.school_year} report card
