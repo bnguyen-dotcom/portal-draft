@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { logout } from "../actions";
+import { canSeeSchedules } from "../lib/access";
 import { isFamily } from "../lib/permissions";
 import { getUser } from "../lib/session";
 import Tabs from "./tabs";
@@ -11,6 +12,7 @@ async function AllowedTabs() {
   return (
     <Tabs
       permissions={hasTabs ? [...user.permissions] : []}
+      seesSchedules={!!user && canSeeSchedules(user)}
       isAdmin={user?.group === "admin"}
     />
   );

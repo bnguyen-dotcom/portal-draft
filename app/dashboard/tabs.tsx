@@ -10,6 +10,7 @@ type Tab = {
   sections: string[];
   permission?: Permission;
   adminOnly?: boolean;
+  schedulesOnly?: boolean;
 };
 
 const tabs: Tab[] = [
@@ -44,6 +45,12 @@ const tabs: Tab[] = [
     sections: ["/dashboard/grades"],
   },
   {
+    label: "Schedules",
+    href: "/dashboard/schedules",
+    schedulesOnly: true,
+    sections: ["/dashboard/schedules"],
+  },
+  {
     label: "Users",
     href: "/dashboard/users",
     adminOnly: true,
@@ -54,15 +61,19 @@ const tabs: Tab[] = [
 /** The pages this person can open. Each page checks again for itself. */
 export default function Tabs({
   permissions,
+  seesSchedules,
   isAdmin,
 }: {
   permissions: Permission[];
+  seesSchedules: boolean;
   isAdmin: boolean;
 }) {
   const pathname = usePathname();
-  const allowed = tabs.filter(({ permission, adminOnly }) =>
-    adminOnly ? isAdmin : !permission || permissions.includes(permission),
-  );
+  const allowed = tabs.filter(({ permission, adminOnly, schedulesOnly }) => {
+    if (adminOnly) return isAdmin;
+    if (schedulesOnly) return seesSchedules;
+    return !permission || permissions.includes(permission);
+  });
   return (
     <nav aria-label="Main" className="mx-auto max-w-5xl overflow-x-auto">
       <ul className="flex gap-1">

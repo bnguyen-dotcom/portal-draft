@@ -73,6 +73,10 @@ export function visibleClasses(user: User, table: string, params: unknown[]) {
     AND ${table}.school_year = (SELECT max(school_year) FROM public.classes))`;
 }
 
+/** Schedules show whole schools, so teachers and families don't get them. */
+export const canSeeSchedules = (user: User) =>
+  can(user, "grades") && ["all", "schools"].includes(user.scope.type);
+
 export async function canSeeStudent(user: User, studentId: string) {
   if (!can(user, "students") || !isUuid(studentId)) return false;
   const params: unknown[] = [studentId];
