@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getPhotoUrls } from "../lib/photos";
 import { can, type User } from "../lib/session";
 import { NoAccess } from "./allowed";
+import CalendarCard from "./calendar/calendar-card";
 import { loadChildren } from "./family";
 import StudentPhoto from "./student-photo";
 import { studentPath } from "./students/[id]/student-tabs";
@@ -61,6 +62,7 @@ export default async function FamilyHome({ user }: { user: User }) {
           </li>
         ))}
       </ul>
+      <CalendarCard user={user} />
     </>
   );
 }

@@ -10,6 +10,7 @@ import { getPhotoUrls } from "../lib/photos";
 
 const cardClass =
   "rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950";
+const totalClass = `${cardClass} colorful:border-t-4 colorful:border-t-blue-600`;
 
 async function loadSummary(user: User) {
   const totalParams: unknown[] = [];
@@ -107,7 +108,7 @@ export default async function HomeSummary({ user }: { user: User }) {
   const active = statuses.find((row) => row.status === "Active")?.count ?? 0;
   const notEnrolled =
     students - grades.reduce((sum, row) => sum + row.count, 0);
-  const linkedCard = `${cardClass} block hover:border-blue-600 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:border-blue-400`;
+  const linkedCard = `${totalClass} block hover:border-blue-600 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:border-blue-400`;
 
   return (
     <>
@@ -124,7 +125,7 @@ export default async function HomeSummary({ user }: { user: User }) {
           </Link>
         )}
         {can(user, "guardians") && (
-          <div className={cardClass}>
+          <div className={totalClass}>
             <Total label="Guardians" value={guardians} />
           </div>
         )}

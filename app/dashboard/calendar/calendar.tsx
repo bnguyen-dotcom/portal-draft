@@ -1,0 +1,434 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { mutedClass, secondaryClass } from "../grades/styles";
+import type { CalendarData, ScheduledClass } from "./data";
+import {
+  addDays,
+  addMonths,
+  type Calendar as SchoolCalendar,
+  type CalendarEvent,
+  createCalendar,
+  formatDay,
+  listEvents,
+  meets,
+  periodTime,
+  weekdayOf,
+} from "./days";
+
+const views = { day: "Day", week: "Week", month: "Month" } as const;
+type View = keyof typeof views;
+
+const icons = { holiday: "★", closed: "✕", birthday: "🎂", school: "●" };
+const eventColors: Record<CalendarEvent["kind"], string> = {
+  holiday: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
+  closed: "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100",
+  birthday: "bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-200",
+  school: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200",
+};
+
+const longDay = (day: string) =>
+  formatDay(day, { weekday: "long", month: "long", day: "numeric" });
+const shortDay = (day: string) =>
+  formatDay(day, { weekday: "short", month: "short", day: "numeric" });
+
+function EventLabel({ event, dates }: { event: CalendarEvent; dates?: string }) {
+  return (
+    <span
+      className={`inline-block rounded-md px-2 py-0.5 text-sm font-medium ${eventColors[event.kind]}`}
+    >
+      <span aria-hidden="true">{icons[event.kind]}</span>{" "}
+      {dates && `${dates}: `}
+      {event.label}
+    </span>
+  );
+}
+
+type Meeting = { student: string; allDay: boolean; classes: ScheduledClass[] };
+
+/** The classes that meet on a date, for each child. */
+function classesOn(
+  calendar: SchoolCalendar,
+  classes: ScheduledClass[],
+  day: string,
+): Meeting[] {
+  const schoolDay = calendar.schoolDay(day);
+  if (!schoolDay) return [];
+  const meetings = new Map<string, Meeting>();
+  for (const item of classes) {
+    if (item.school_year !== schoolDay.schoolYear) continue;
+    if (item.period !== null && !meets(item, item.period, schoolDay.index)) {
+      continue;
+    }
+    const allDay = item.period === null;
+    const key = `${item.student} ${allDay}`;
+    const meeting = meetings.get(key) ?? {
+      student: item.student,
+      allDay,
+      classes: [],
+    };
+    meeting.classes.push(item);
+    meetings.set(key, meeting);
+  }
+  return [...meetings.values()];
+}
+
+const rotation = (index: number) => (index % 2 === 0 ? "Odd day" : "Even day");
+
+function Classes({
+  meetings,
+  index,
+  showNames,
+}: {
+  meetings: Meeting[];
+  index: number;
+  showNames: boolean;
+}) {
+  return meetings.map(({ student, allDay, classes }) => {
+    const [first] = classes;
+    return (
+      <div key={`${student} ${allDay}`} className="mt-3">
+        {showNames && <h4 className="font-semibold">{student}</h4>}
+        {allDay ? (
+          <p className="text-sm">
+            <span className="font-medium">All day</span> · {first.detail}
+            {first.room && ` · Room ${first.room}`}
+            <span className="block text-zinc-600 dark:text-zinc-400">
+              {classes.map((item) => item.course_name).join(", ")}
+            </span>
+          </p>
+        ) : (
+          <>
+            {first.bell_schedule === "odd_even" && (
+              <p className="mb-1 text-sm font-medium text-blue-600 dark:text-blue-400">
+                {rotation(index)}
+              </p>
+            )}
+            <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-900">
+              {classes.map((item) => (
+                <li
+                  key={item.class_id}
+                  className="flex flex-wrap gap-x-4 py-1.5"
+                >
+                  <span className="w-40 text-zinc-600 dark:text-zinc-400">
+                    {periodTime(item, item.period!)}
+                  </span>
+                  <span className="min-w-40 flex-1">
+                    <span className="font-medium">{item.course_name}</span>
+                    <span className="block text-zinc-600 dark:text-zinc-400">
+                      Period {item.period} · {item.detail}
+                      {item.room &&
+                        ` · ${/^\d/.test(item.room) ? "Room " : ""}${item.room}`}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    );
+  });
+}
+
+/** Whether there's school, for a day with nothing more to say about it. */
+function dayStatus(calendar: SchoolCalendar, day: string) {
+  if (calendar.schoolDay(day)) return "School day";
+  if ([0, 6].includes(weekdayOf(day))) return "Weekend";
+  return calendar.events(day).some(({ kind }) => kind === "closed")
+    ? "No school"
+    : "";
+}
+
+function summarize(meetings: Meeting[], index: number, showNames: boolean) {
+  return meetings
+    .map(({ student, allDay, classes }) => {
+      const periods = classes.map((item) => item.period).join(", ");
+      const text = allDay
+        ? "All day"
+        : `${classes[0].bell_schedule === "odd_even" ? `${rotation(index)}: periods` : "Periods"} ${periods}`;
+      return showNames ? `${student}: ${text}` : text;
+    })
+    .join(" · ");
+}
+
+export default function Calendar({ data }: { data: CalendarData }) {
+  const { today, years, birthday, classes, rotating } = data;
+  const calendar = useMemo(
+    () => createCalendar(years, birthday),
+    [years, birthday],
+  );
+  const [view, setView] = useState<View>("month");
+  const [day, setDay] = useState(today);
+  const showNames = new Set(classes.map((item) => item.student)).size > 1;
+
+  const move = (step: 1 | -1) =>
+    setDay(
+      view === "month"
+        ? addMonths(day, step)
+        : addDays(day, step * (view === "week" ? 7 : 1)),
+    );
+
+  const weekStart = addDays(day, -weekdayOf(day));
+  const week = Array.from({ length: 7 }, (_, index) =>
+    addDays(weekStart, index),
+  );
+  const monthStart = `${day.slice(0, 8)}01`;
+  const monthEnd = addDays(addMonths(monthStart, 1), -1);
+  const cells: string[] = [];
+  for (
+    let cell = addDays(monthStart, -weekdayOf(monthStart));
+    cell <= monthEnd || cells.length % 7 > 0;
+    cell = addDays(cell, 1)
+  ) {
+    cells.push(cell);
+  }
+
+  const title = {
+    day: formatDay(day, { month: "long", day: "numeric", year: "numeric" }),
+    week: `${formatDay(week[0], { month: "short", day: "numeric" })} – ${formatDay(week[6], { month: "short", day: "numeric", year: "numeric" })}`,
+    month: formatDay(day, { month: "long", year: "numeric" }),
+  }[view];
+
+  const schoolDay = calendar.schoolDay(day);
+  const events = calendar.events(day);
+  const details = (
+    <section aria-live="polite" className="min-w-0">
+      <h3 className="font-semibold">
+        {longDay(day)}
+        {day === today && (
+          <span className="font-normal text-zinc-600 dark:text-zinc-400">
+            {" "}
+            · Today
+          </span>
+        )}
+      </h3>
+      {events.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {events.map((event) => (
+            <li key={event.label}>
+              <EventLabel event={event} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {events.length === 0 && (
+        <p className={`mt-1 ${mutedClass}`}>{dayStatus(calendar, day)}</p>
+      )}
+      {schoolDay && (
+        <>
+          <Classes
+            meetings={classesOn(calendar, classes, day)}
+            index={schoolDay.index}
+            showNames={showNames}
+          />
+          {rotating.length > 0 && (
+            <ul className="mt-2 text-sm">
+              {rotating.map(({ school_name }) => (
+                <li key={school_name}>
+                  {school_name}: {rotation(schoolDay.index)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+
+  const arrowClass = `${secondaryClass} w-10 px-0`;
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold" aria-live="polite">
+          {title}
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Calendar view"
+            className="flex rounded-lg border border-zinc-300 p-0.5 dark:border-zinc-700"
+          >
+            {(Object.keys(views) as View[]).map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={view === name}
+                onClick={() => setView(name)}
+                className={`h-9 cursor-pointer rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                  view === name
+                    ? "bg-blue-600 text-white"
+                    : "hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                }`}
+              >
+                {views[name]}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              aria-label={`Previous ${view}`}
+              onClick={() => move(-1)}
+              className={arrowClass}
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              onClick={() => setDay(today)}
+              className={secondaryClass}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              aria-label={`Next ${view}`}
+              onClick={() => move(1)}
+              className={arrowClass}
+            >
+              ›
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {view === "day" && details}
+
+      {view === "week" && (
+        <ul className="divide-y divide-zinc-100 dark:divide-zinc-900">
+          {week.map((date) => {
+            const info = calendar.schoolDay(date);
+            const summary = info
+              ? summarize(
+                  classesOn(calendar, classes, date),
+                  info.index,
+                  showNames,
+                )
+              : "";
+            const dayEvents = calendar.events(date);
+            return (
+              <li key={date}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDay(date);
+                    setView("day");
+                  }}
+                  className={`flex w-full cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-2 py-2 text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-zinc-900 ${date === today ? "bg-blue-100 dark:bg-blue-950" : ""}`}
+                >
+                  <span className="w-28 text-sm font-semibold">
+                    {shortDay(date)}
+                  </span>
+                  <span className="flex min-w-40 flex-1 flex-wrap items-center gap-2 text-sm">
+                    {dayEvents.map((event) => (
+                      <EventLabel key={event.label} event={event} />
+                    ))}
+                    {(info || dayEvents.length === 0) && (
+                      <span className="text-zinc-600 dark:text-zinc-400">
+                        {summary || dayStatus(calendar, date)}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {view === "month" && (
+        <div className="grid items-start gap-6 md:grid-cols-[20rem_1fr]">
+          <div>
+            <div className="grid grid-cols-7 gap-1 text-center text-sm">
+              {week.map((date) => (
+                <span
+                  key={weekdayOf(date)}
+                  aria-hidden="true"
+                  className="py-1 text-zinc-600 dark:text-zinc-400"
+                >
+                  {formatDay(date, { weekday: "short" }).slice(0, 2)}
+                </span>
+              ))}
+              {cells.map((date) => {
+                const [event] = calendar.events(date);
+                const isOutside = date < monthStart || date > monthEnd;
+                const labels = calendar
+                  .events(date)
+                  .map(({ label }) => label)
+                  .join(", ");
+                const color = event
+                  ? eventColors[event.kind]
+                  : "hover:bg-zinc-100 dark:hover:bg-zinc-900";
+                return (
+                  <button
+                    key={date}
+                    type="button"
+                    title={labels || undefined}
+                    aria-label={`${longDay(date)}${labels && `, ${labels}`}`}
+                    aria-pressed={date === day}
+                    aria-current={date === today ? "date" : undefined}
+                    onClick={() => setDay(date)}
+                    className={`relative flex h-10 cursor-pointer items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 ${
+                      date === day
+                        ? "bg-blue-600 font-semibold text-white"
+                        : color
+                    } ${isOutside ? "opacity-50" : ""} ${date === today ? "font-bold ring-2 ring-blue-600 dark:ring-blue-400" : ""}`}
+                  >
+                    {Number(date.slice(8))}
+                    {event && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-0.5 bottom-0 text-[0.5rem] leading-3"
+                      >
+                        {icons[event.kind]}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="min-w-0">
+            {details}
+            <MonthEvents
+              runs={listEvents(calendar, monthStart, monthEnd)}
+              month={formatDay(day, { month: "long" })}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function MonthEvents({
+  runs,
+  month,
+}: {
+  runs: ReturnType<typeof listEvents>;
+  month: string;
+}) {
+  if (runs.length === 0) return null;
+  const short = (day: string) =>
+    formatDay(day, { month: "short", day: "numeric" });
+  return (
+    <section className="mt-5">
+      <h3 className="mb-2 font-semibold">In {month}</h3>
+      <ul className="flex flex-wrap gap-2">
+        {runs.map((run) => (
+          <li key={`${run.from} ${run.label}`}>
+            <EventLabel
+              event={run}
+              dates={
+                run.from === run.to
+                  ? short(run.from)
+                  : `${short(run.from)} – ${short(run.to)}`
+              }
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

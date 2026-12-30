@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { query } from "./db";
+import { type Look, readLook } from "./look";
 import {
   type Group,
   isGroup,
@@ -30,6 +31,9 @@ export type User = {
   scope: Scope;
   /** They must use an authenticator app, and this session didn't. */
   lacksTwoStep: boolean;
+  look: Look;
+  /** "MM-DD", if they've entered it. A student's is in their record instead. */
+  birthday: string | null;
 };
 
 export const can = (user: User, permission: Permission) =>
@@ -94,6 +98,8 @@ type UserRow = {
   updated_by: string | null;
   group_settings: Settings | null;
   used_two_step: boolean;
+  look: unknown;
+  birthday: string | null;
 };
 
 /**
@@ -147,6 +153,8 @@ export async function loadUser(token: string): Promise<User | null> {
     permissions: permissionsFor(group, row.group_settings ?? {}, row.overrides),
     scope: getScope(group, row),
     lacksTwoStep: needsTwoStep(group) && !row.used_two_step,
+    look: readLook(row.look),
+    birthday: row.birthday,
   };
 }
 

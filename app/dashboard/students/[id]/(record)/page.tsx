@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { isFamily } from "../../../../lib/permissions";
+import CalendarCard from "../../../calendar/calendar-card";
 import Card from "../card";
 import StudentChanges from "../student-changes";
 import StudentDashboard from "../student-dashboard";
@@ -16,8 +18,9 @@ export default function OverviewPage({
     <StudentTab
       params={params}
       tab=""
-      render={(id) => (
+      render={(id, user) => (
         <>
+          {isFamily(user.group) && <CalendarCard user={user} studentId={id} />}
           <Suspense
             fallback={
               <Card title="To do">

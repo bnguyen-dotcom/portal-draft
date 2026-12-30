@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { logout } from "../actions";
 import { canSeeSchedules } from "../lib/access";
 import { isFamily } from "../lib/permissions";
 import { getUser } from "../lib/session";
+import ApplyLook from "./apply-look";
 import Tabs from "./tabs";
 
 async function AllowedTabs() {
@@ -18,6 +20,14 @@ async function AllowedTabs() {
   );
 }
 
+async function SavedLook() {
+  const user = await getUser();
+  return user && <ApplyLook look={user.look} />;
+}
+
+const buttonClass =
+  "flex h-9 cursor-pointer items-center rounded-lg border border-zinc-300 px-3 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:hover:bg-zinc-900 colorful:border-white/50 colorful:hover:bg-white/15 colorful:focus-visible:outline-white";
+
 /**
  * The header and tabs around every signed-in page. Layouts don't run again on
  * each navigation, so every page still checks the session itself.
@@ -27,20 +37,25 @@ export default function DashboardLayout({
 }: LayoutProps<"/dashboard">) {
   return (
     <>
-      <header className="border-b border-zinc-200 bg-white px-4 font-sans dark:border-zinc-800 dark:bg-zinc-950">
+      <header className="border-b border-zinc-200 bg-white px-4 font-sans dark:border-zinc-800 dark:bg-zinc-950 colorful:border-blue-700 colorful:bg-blue-700 colorful:text-white dark:colorful:border-blue-900 dark:colorful:bg-blue-900">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between">
-          <span className="font-semibold">Portal</span>
-          <form action={logout}>
-            <button
-              type="submit"
-              className="h-9 cursor-pointer rounded-lg border border-zinc-300 px-3 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-700 dark:hover:bg-zinc-900"
-            >
-              Sign out
-            </button>
-          </form>
+          <span className="text-lg font-semibold">Portal</span>
+          <div className="flex gap-2">
+            <Link href="/dashboard/settings" className={buttonClass}>
+              Settings
+            </Link>
+            <form action={logout}>
+              <button type="submit" className={buttonClass}>
+                Sign out
+              </button>
+            </form>
+          </div>
         </div>
         <Suspense fallback={<div className="h-11" />}>
           <AllowedTabs />
+        </Suspense>
+        <Suspense>
+          <SavedLook />
         </Suspense>
       </header>
       {children}

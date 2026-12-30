@@ -1,21 +1,46 @@
 @import "tailwindcss";
 
+/* People can choose light or dark in Settings instead of their device's. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(
+      :root:not([data-theme="light"]),
+      :root:not([data-theme="light"]) *
+    ) {
+      @slot;
+    }
+  }
+}
+@custom-variant colorful (&:where(:root:not([data-style="simple"]) *));
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --font-app: var(--font-geist-sans);
+  color-scheme: light;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-app);
   --font-mono: var(--font-geist-mono);
 }
 
+:root[data-theme="dark"] {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  color-scheme: dark;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --background: #0a0a0a;
     --foreground: #ededed;
+    color-scheme: dark;
   }
 }
 
@@ -23,4 +48,141 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/*
+ * Settings: every "blue" in the app is really the person's color. Most start a
+ * shade darker than blue does, so white text on them is easy to read.
+ */
+[data-color="purple"] {
+  --color-blue-100: var(--color-violet-100);
+  --color-blue-200: var(--color-violet-200);
+  --color-blue-400: var(--color-violet-400);
+  --color-blue-500: var(--color-violet-500);
+  --color-blue-600: var(--color-violet-600);
+  --color-blue-700: var(--color-violet-700);
+  --color-blue-900: var(--color-violet-900);
+  --color-blue-950: var(--color-violet-950);
+}
+[data-color="pink"] {
+  --color-blue-100: var(--color-pink-100);
+  --color-blue-200: var(--color-pink-200);
+  --color-blue-400: var(--color-pink-400);
+  --color-blue-500: var(--color-pink-600);
+  --color-blue-600: var(--color-pink-700);
+  --color-blue-700: var(--color-pink-800);
+  --color-blue-900: var(--color-pink-900);
+  --color-blue-950: var(--color-pink-950);
+}
+[data-color="orange"] {
+  --color-blue-100: var(--color-orange-100);
+  --color-blue-200: var(--color-orange-200);
+  --color-blue-400: var(--color-orange-400);
+  --color-blue-500: var(--color-orange-600);
+  --color-blue-600: var(--color-orange-700);
+  --color-blue-700: var(--color-orange-800);
+  --color-blue-900: var(--color-orange-900);
+  --color-blue-950: var(--color-orange-950);
+}
+[data-color="green"] {
+  --color-blue-100: var(--color-emerald-100);
+  --color-blue-200: var(--color-emerald-200);
+  --color-blue-400: var(--color-emerald-400);
+  --color-blue-500: var(--color-emerald-600);
+  --color-blue-600: var(--color-emerald-700);
+  --color-blue-700: var(--color-emerald-800);
+  --color-blue-900: var(--color-emerald-900);
+  --color-blue-950: var(--color-emerald-950);
+}
+[data-color="teal"] {
+  --color-blue-100: var(--color-teal-100);
+  --color-blue-200: var(--color-teal-200);
+  --color-blue-400: var(--color-teal-400);
+  --color-blue-500: var(--color-teal-600);
+  --color-blue-600: var(--color-teal-700);
+  --color-blue-700: var(--color-teal-800);
+  --color-blue-900: var(--color-teal-900);
+  --color-blue-950: var(--color-teal-950);
+}
+[data-color="gray"] {
+  --color-blue-100: var(--color-slate-100);
+  --color-blue-200: var(--color-slate-200);
+  --color-blue-400: var(--color-slate-400);
+  --color-blue-500: var(--color-slate-600);
+  --color-blue-600: var(--color-slate-700);
+  --color-blue-700: var(--color-slate-800);
+  --color-blue-900: var(--color-slate-900);
+  --color-blue-950: var(--color-slate-950);
+}
+
+[data-swatch] {
+  --swatch: #155dfc;
+}
+[data-swatch="purple"] {
+  --swatch: var(--color-violet-600);
+}
+[data-swatch="pink"] {
+  --swatch: var(--color-pink-700);
+}
+[data-swatch="orange"] {
+  --swatch: var(--color-orange-700);
+}
+[data-swatch="green"] {
+  --swatch: var(--color-emerald-700);
+}
+[data-swatch="teal"] {
+  --swatch: var(--color-teal-700);
+}
+[data-swatch="gray"] {
+  --swatch: var(--color-slate-700);
+}
+
+[data-font="rounded"],
+[data-sample="rounded"] {
+  --font-app: var(--font-nunito);
+}
+[data-font="classic"],
+[data-sample="classic"] {
+  --font-app: var(--font-lora);
+}
+[data-font="readable"],
+[data-sample="readable"] {
+  --font-app: var(--font-atkinson);
+}
+[data-sample="standard"] {
+  --font-app: var(--font-geist-sans);
+}
+[data-sample] {
+  font-family: var(--font-app);
+}
+
+/* Spacing is in rem too, so the whole page grows with the text. */
+[data-size="small"] {
+  font-size: 87.5%;
+}
+[data-size="large"] {
+  font-size: 112.5%;
+}
+[data-size="largest"] {
+  font-size: 125%;
+}
+
+/* The colorful style fades each page's top into the person's color. */
+:root:not([data-style="simple"]) header ~ main {
+  background-image: linear-gradient(
+    to bottom,
+    var(--page-tint),
+    transparent 24rem
+  );
+}
+:root {
+  --page-tint: var(--color-blue-200);
+}
+:root[data-theme="dark"] {
+  --page-tint: var(--color-blue-950);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page-tint: var(--color-blue-950);
+  }
 }

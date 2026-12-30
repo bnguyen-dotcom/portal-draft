@@ -7,15 +7,19 @@ import { query } from "../../../lib/db";
 import { can, requireUser, type User } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
 import BarList from "../../bar-list";
+import { type Bells, formatTime } from "../../calendar/days";
+import { mutedClass } from "../../grades/styles";
 import { compareGrades } from "../../student-filters";
 import { listHref, loadStudents, StudentTable } from "../../student-list";
+import { saveBells } from "../actions";
+import BellsForm from "../bells-form";
 import { formatGrades } from "../format-grades";
 
 export const metadata: Metadata = {
   title: "School | Portal",
 };
 
-type School = Record<"school_id" | "school_name" | "district_name", string> &
+type School = Bells & Record<"school_id" | "school_name" | "district_name", string> &
   Record<
     | "school_level"
     | "lowest_grade"
@@ -51,6 +55,25 @@ async function loadSchool(user: User, id: string) {
     grades: grades.rows.sort((a, b) => compareGrades(a.grade, b.grade)),
     students,
   };
+}
+
+/** When a school's periods meet. Everyone's calendar follows it. */
+function ClassTimes({ school, canEdit }: { school: School; canEdit: boolean }) {
+  const [hour, minute] = school.first_class_at.split(":").map(Number);
+  const isDaily = school.bell_schedule === "daily";
+  return (
+    <section className="mt-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
+      <h2 className="mb-1 text-lg font-semibold">Class times</h2>
+      <p className={`mb-4 ${mutedClass}`}>
+        {canEdit
+          ? "Everyone's calendar follows this. With odd and even days, periods 1, 3 and 5 meet one school day, and 2, 4 and 6 the next. The times allow 5 minutes between classes and 35 for lunch."
+          : `${isDaily ? "Every period meets every day" : "Odd and even periods take turns, one school day each"}, from ${formatTime(hour * 60 + minute)}, for ${school.class_minutes} minutes each.`}
+      </p>
+      {canEdit && (
+        <BellsForm save={saveBells.bind(null, school.school_id)} bells={school} />
+      )}
+    </section>
+  );
 }
 
 /** IDs can hold any text, and arrive as they're written in the URL. */
@@ -131,6 +154,10 @@ async function SchoolDetails({
           </section>
         )}
       </div>
+      {/* Elementary classes last all day, so they have no periods. */}
+      {!(Number(school.highest_grade) <= 5) && (
+        <ClassTimes school={school} canEdit={can(user, "edit_schools")} />
+      )}
       {can(user, "students") && (
         <section className="mt-10">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
