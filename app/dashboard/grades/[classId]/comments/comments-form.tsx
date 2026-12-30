@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { submitTo } from "../../../../submit-form";
 import { formatGrade } from "../../../students/[id]/grades";
 import { SaveMessage } from "../../../users/access-fields";
 import { saveComments } from "../../actions";
 import { MAX_COMMENT, type Scale, type Term } from "../../rules";
-import { boxClass, mutedClass, primaryClass } from "../../styles";
+import { boxClass, linkClass, mutedClass, primaryClass } from "../../styles";
 import { useEdits } from "../use-edits";
 
 type Row = { id: string; name: string; grade: number | null; value: string };
@@ -47,7 +48,12 @@ export default function CommentsForm({
             return (
               <li key={id} className="px-4 py-3">
                 <p className="font-medium break-words">
-                  {name}{" "}
+                  <Link
+                    href={`/dashboard/grades/${classId}/students/${id}`}
+                    className={linkClass}
+                  >
+                    {name}
+                  </Link>{" "}
                   <span className={`font-normal ${mutedClass}`}>
                     {formatGrade(grade, scale)}
                   </span>

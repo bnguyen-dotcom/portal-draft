@@ -413,6 +413,9 @@ export async function saveGrades(
   return saved();
 }
 
+/** Line breaks become spaces, because report cards print comments in a line. */
+const tidyComment = (text: string) => text.replace(/\s+/g, " ").trim();
+
 /** Saves a class's comments for a term, until the term closes. */
 export async function saveComments(
   classId: string,
@@ -424,10 +427,9 @@ export async function saveComments(
     return failed("That request isn't valid.");
   }
   if (changes.length === 0) return saved("Nothing changed.");
-  // Line breaks become spaces, because report cards print each on one line.
   const input = changes.map((change) => ({
     ...change,
-    value: change.value.replace(/\s+/g, " ").trim(),
+    value: tidyComment(change.value),
   }));
   if (input.some(({ value }) => value.length > MAX_COMMENT)) {
     return failed(`Comments can be up to ${MAX_COMMENT} characters.`);
@@ -486,6 +488,93 @@ export async function saveComments(
   }
   revalidatePath("/dashboard", "layout");
   return saved();
+}
+
+/**
+ * Changes or removes a teacher's comment at any time, with a reason. It can't
+ * add one, because comments are shown with the teacher's name.
+ */
+export async function correctComment(
+  classId: string,
+  studentId: string,
+  term: string,
+  change: { old: string; value: string; reason: string },
+): Promise<SaveState> {
+  const user = await requireSignedIn();
+  if (!can(user, "correct_grades")) return failed(NOT_ALLOWED);
+  if (
+    !isTerm(term) ||
+    ![change?.old, change?.value, change?.reason].every(
+      (text) => typeof text === "string",
+    )
+  ) {
+    return failed("That request isn't valid.");
+  }
+  const { old } = change;
+  const value = tidyComment(change.value);
+  const reason = change.reason.trim();
+  if (value.length > MAX_COMMENT) {
+    return failed(`Comments can be up to ${MAX_COMMENT} characters.`);
+  }
+  if (reason.length < 5 || reason.length > 500) {
+    return failed("Explain why, in 5 to 500 characters.");
+  }
+  if (value === old) return failed("That's already the comment.");
+  try {
+    const item = await loadClass(user, classId);
+    if (!item || !(await canSeeStudent(user, studentId))) {
+      return failed(NOT_ALLOWED);
+    }
+    const { rows } = await query(
+      `WITH target AS (
+         SELECT class_id, student_uuid, term FROM public.grade_comments
+         WHERE class_id = $1 AND student_uuid = $2 AND term = $3
+           AND comment = $4
+         FOR UPDATE
+       ), logged AS (
+         INSERT INTO public.grade_changes (class_id, student_uuid, item,
+           old_value, new_value, reason, user_id, changed_by)
+         SELECT class_id, student_uuid, $6, $4, nullif($5, ''), $7, $8, $9
+         FROM target
+       ), removed AS (
+         DELETE FROM public.grade_comments m USING target t
+         WHERE $5 = '' AND m.class_id = t.class_id
+           AND m.student_uuid = t.student_uuid AND m.term = t.term
+       ), written AS (
+         UPDATE public.grade_comments m
+         SET comment = $5, updated_by = $9, updated_at = now()
+         FROM target t
+         WHERE $5 <> '' AND m.class_id = t.class_id
+           AND m.student_uuid = t.student_uuid AND m.term = t.term
+       )
+       SELECT 1 FROM target`,
+      [
+        classId,
+        studentId,
+        term,
+        old,
+        value,
+        `${termLabels[term]} comment`,
+        reason,
+        user.id,
+        user.username,
+      ],
+    );
+    if (rows.length === 0) {
+      return failed(
+        "Someone else changed this comment. Reload the page and try again.",
+      );
+    }
+    await logAccess(user, value ? "Corrected comment" : "Removed comment", {
+      studentId,
+      detail: `${item.course_name}, ${item.school_year}, ${termLabels[term]}`,
+    });
+  } catch (error) {
+    logError("Correcting a comment", error);
+    return failed(COULD_NOT_SAVE);
+  }
+  revalidatePath("/dashboard", "layout");
+  return saved(value ? "Corrected." : "Removed.");
 }
 
 /** Corrects one grade at any time. It always needs a reason. */

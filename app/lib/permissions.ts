@@ -142,8 +142,8 @@ export const permissions = {
     never: ["district", "office", ...families],
   },
   correct_grades: {
-    label: "Correct grades",
-    hint: "Change a fall, spring or final grade at any time, with a reason",
+    label: "Correct grades and comments",
+    hint: "Change a grade or a teacher's comment at any time, with a reason",
     changes: true,
     needs: ["students", "grades"],
     defaults: ["office"],

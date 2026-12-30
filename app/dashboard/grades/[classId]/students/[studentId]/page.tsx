@@ -16,6 +16,7 @@ import {
   termLabels,
 } from "../../../rules";
 import { linkClass, mutedClass } from "../../../styles";
+import CorrectCommentForm from "./correct-comment-form";
 import CorrectForm from "./correct-form";
 
 export const metadata: Metadata = {
@@ -109,6 +110,19 @@ async function StudentGrades({
               fall: student.fall,
               spring: student.spring,
               final: student.final,
+            }}
+          />
+        </Card>
+      )}
+
+      {can(user, "correct_grades") && (
+        <Card title="Correct a comment">
+          <CorrectCommentForm
+            classId={classId}
+            studentId={studentId}
+            current={{
+              fall: student.fall_comment,
+              spring: student.spring_comment,
             }}
           />
         </Card>
