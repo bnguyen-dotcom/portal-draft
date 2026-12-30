@@ -162,7 +162,7 @@ export default async function HomeSummary({ user }: { user: User }) {
             <h2 className="mb-4 text-xl font-semibold">
               Recently added students
             </h2>
-            <StudentTable rows={recent} photoUrls={photoUrls} />
+            <StudentTable user={user} rows={recent} photoUrls={photoUrls} />
           </section>
         </>
       )}

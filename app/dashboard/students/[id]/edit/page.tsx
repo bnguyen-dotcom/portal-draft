@@ -62,7 +62,7 @@ async function EditStudent({
       initialValues={Object.fromEntries(
         studentEditFields.map(({ name }) => [name, student[name] ?? ""]),
       )}
-      cancelHref={`/dashboard/students/${id}`}
+      cancelHref={`/dashboard/students/${id}/profile`}
     />
   );
 }

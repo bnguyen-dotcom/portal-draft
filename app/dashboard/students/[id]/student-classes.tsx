@@ -179,17 +179,64 @@ function Credits({ label, classes }: { label: string; classes: GradedClass[] }) 
   );
 }
 
+type Props = { studentId: string; user: User };
+
+/** Loads a student's classes and picks out this year's, or returns null. */
+async function loadCurrent({ studentId, user }: Props) {
+  const data = await loadClasses(studentId, user).catch((error: Error) => {
+    console.error("Loading classes failed:", error.message);
+    return null;
+  });
+  if (!data) return null;
+  const current = data.years.find((year) => year.is_current);
+  return {
+    ...data,
+    current,
+    currentClasses: data.classes.filter(
+      (item) => item.school_year === current?.school_year,
+    ),
+  };
+}
+
+const LoadError = ({ title }: { title: string }) => (
+  <Card title={title}>
+    <p role="alert" className="text-red-600 dark:text-red-400">
+      Couldn&apos;t load this. Please try again later.
+    </p>
+  </Card>
+);
+
+/** This year's schedule. Check the session before rendering it. */
+export async function StudentSchedule(props: Props) {
+  const data = await loadCurrent(props);
+  if (!data) return <LoadError title="Class schedule" />;
+  const { current, currentClasses } = data;
+  return (
+    <Card title="Class schedule">
+      {current && (
+        <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+          {current.school_year} · {formatLevel(current.grade_level)} ·{" "}
+          {current.school_name}
+        </p>
+      )}
+      {currentClasses.length > 0 ? (
+        <Schedule classes={currentClasses} />
+      ) : (
+        <p>{current ? "No classes yet." : "Not currently enrolled."}</p>
+      )}
+    </Card>
+  );
+}
+
 /**
- * A student's schedule, grades and past years. Check the session before
+ * Official grades, then `children`, then past years. Check the session before
  * rendering it.
  */
-export default async function StudentClasses({
+export async function StudentGrades({
   studentId,
   user,
-}: {
-  studentId: string;
-  user: User;
-}) {
+  children,
+}: Props & { children?: ReactNode }) {
   const className = (item: StudentClass) =>
     item.can_open ? (
       <Link
@@ -203,45 +250,16 @@ export default async function StudentClasses({
     );
   const reportCard = (year: string) =>
     `/dashboard/students/${studentId}/report-card?year=${year}`;
-  const data = await loadClasses(studentId, user).catch((error: Error) => {
-    console.error("Loading classes failed:", error.message);
-    return null;
-  });
-  if (!data) {
-    return (
-      <Card title="Classes and grades">
-        <p role="alert" className="text-red-600 dark:text-red-400">
-          Couldn&apos;t load classes and grades. Please try again later.
-        </p>
-      </Card>
-    );
-  }
+  const data = await loadCurrent({ studentId, user });
+  if (!data) return <LoadError title="Grades" />;
 
-  const { years, classes } = data;
-  const current = years.find((year) => year.is_current);
-  const currentClasses = classes.filter(
-    (item) => item.school_year === current?.school_year,
-  );
+  const { years, classes, current, currentClasses } = data;
   const pastYears = years.filter(
     (year) => year.school_year !== current?.school_year,
   );
 
   return (
     <>
-      <Card title="Class schedule">
-        {current && (
-          <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
-            {current.school_year} · {formatLevel(current.grade_level)} ·{" "}
-            {current.school_name}
-          </p>
-        )}
-        {currentClasses.length > 0 ? (
-          <Schedule classes={currentClasses} />
-        ) : (
-          <p>{current ? "No classes yet." : "Not currently enrolled."}</p>
-        )}
-      </Card>
-
       <Card title="Grades">
         <Credits label="High school so far" classes={classes} />
         {currentClasses.length > 0 ? (
@@ -272,7 +290,9 @@ export default async function StudentClasses({
         </div>
       </Card>
 
-      <Card title="History">
+      {children}
+
+      <Card title="Past years">
         {pastYears.length === 0 && <p>No earlier school years.</p>}
         <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {pastYears.map((year) => {

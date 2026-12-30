@@ -1,0 +1,66 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { type StudentTab, tabLabels, tabPath } from "./tab-paths";
+
+/** A record's tabs and, for a parent, a way to switch between children. */
+export default function StudentNav({
+  id,
+  tabs,
+  family,
+}: {
+  id: string;
+  tabs: StudentTab[];
+  family: { id: string; name: string }[];
+}) {
+  const current = usePathname().split("/")[4] ?? "";
+  return (
+    <>
+      {family.length > 1 && (
+        <nav aria-label="Your children" className="mt-6">
+          <ul className="flex flex-wrap gap-2">
+            {family.map((child) => (
+              <li key={child.id}>
+                <Link
+                  // Stays on the same tab.
+                  href={tabPath(child.id, current)}
+                  aria-current={child.id === id ? "true" : undefined}
+                  className={`flex h-9 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                    child.id === id
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-zinc-300 bg-white hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-900"
+                  }`}
+                >
+                  {child.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <nav
+        aria-label="Student record"
+        className="mt-6 overflow-x-auto border-b border-zinc-300 dark:border-zinc-800"
+      >
+        <ul className="flex sm:gap-1">
+          {tabs.map((tab) => (
+            <li key={tab}>
+              <Link
+                href={tabPath(id, tab)}
+                aria-current={tab === current ? "page" : undefined}
+                className={`flex h-11 items-center border-b-2 px-2 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 sm:px-4 ${
+                  tab === current
+                    ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400"
+                    : "border-transparent text-zinc-600 hover:border-zinc-400 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-50"
+                }`}
+              >
+                {tabLabels[tab]}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </>
+  );
+}

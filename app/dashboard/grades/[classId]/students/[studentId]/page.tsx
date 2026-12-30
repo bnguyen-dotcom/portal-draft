@@ -58,7 +58,10 @@ async function StudentGrades({
         {item.course_name} · {describeClass(item)}
       </p>
       <p className="mt-2 text-sm">
-        <Link href={`/dashboard/students/${studentId}`} className={linkClass}>
+        <Link
+          href={`/dashboard/students/${studentId}/grades`}
+          className={linkClass}
+        >
           Open student record
         </Link>
       </p>

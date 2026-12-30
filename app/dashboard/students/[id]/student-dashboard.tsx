@@ -32,6 +32,10 @@ type Work = {
   score: Score;
 };
 
+/** Fall until spring starts. `classes` can't be empty. */
+const currentTerm = ([{ spring_starts }]: ClassRow[], day: string): Term =>
+  spring_starts && day >= spring_starts ? "spring" : "fall";
+
 /** How many to-do items show before the rest are folded away. */
 const SHOWN = 8;
 
@@ -141,8 +145,7 @@ export default async function StudentDashboard({
   if (classes.length === 0) return null;
 
   const day = today();
-  const [{ spring_starts }] = classes;
-  const term: Term = spring_starts && day >= spring_starts ? "spring" : "fall";
+  const term = currentTerm(classes, day);
   const thisTerm = work.filter((item) => item.term === term);
   const missing = thisTerm.filter((item) => item.score === "missing");
   // Next term's work is listed too, once a teacher has added it.
@@ -151,21 +154,6 @@ export default async function StudentDashboard({
   );
   const todo = [...missing, ...upcoming];
   const label = termLabels[term];
-  const whatIf = (["fall", "spring"] as const).flatMap((value) =>
-    classes.flatMap(({ class_id, course_name, scale }) => {
-      const own = work
-        .filter((item) => item.class_id === class_id && item.term === value)
-        .map(({ assignment_id, title, points, score }) => ({
-          assignment_id,
-          title,
-          points,
-          score,
-        }));
-      return own.length > 0
-        ? [{ class_id, course_name, scale, term: value, work: own }]
-        : [];
-    }),
-  );
 
   return (
     <>
@@ -254,12 +242,45 @@ export default async function StudentDashboard({
           </table>
         </div>
       </Card>
-
-      {whatIf.length > 0 && (
-        <Card title="What if?">
-          <WhatIf classes={whatIf} term={term} />
-        </Card>
-      )}
     </>
+  );
+}
+
+/** The "What if" calculator. Check access before rendering it. */
+export async function StudentWhatIf({ studentId }: { studentId: string }) {
+  const data = await loadDashboard(studentId).catch((error: Error) => {
+    console.error("Loading the What if calculator failed:", error.message);
+    return null;
+  });
+  if (!data) {
+    return (
+      <Card title="What if?">
+        <p role="alert" className="text-red-600 dark:text-red-400">
+          Couldn&apos;t load this. Please try again later.
+        </p>
+      </Card>
+    );
+  }
+  const { classes, work } = data;
+  const whatIf = (["fall", "spring"] as const).flatMap((value) =>
+    classes.flatMap(({ class_id, course_name, scale }) => {
+      const own = work
+        .filter((item) => item.class_id === class_id && item.term === value)
+        .map(({ assignment_id, title, points, score }) => ({
+          assignment_id,
+          title,
+          points,
+          score,
+        }));
+      return own.length > 0
+        ? [{ class_id, course_name, scale, term: value, work: own }]
+        : [];
+    }),
+  );
+  if (whatIf.length === 0) return null;
+  return (
+    <Card title="What if?">
+      <WhatIf classes={whatIf} term={currentTerm(classes, today())} />
+    </Card>
   );
 }

@@ -1,37 +1,13 @@
 import Link from "next/link";
-import { logAccess, visibleStudents } from "../lib/access";
-import { query } from "../lib/db";
+import { redirect } from "next/navigation";
 import { getPhotoUrls } from "../lib/photos";
 import { can, type User } from "../lib/session";
 import { NoAccess } from "./allowed";
+import { loadChildren } from "./family";
 import StudentPhoto from "./student-photo";
-import StudentRecord from "./students/[id]/student-record";
+import { studentPath } from "./students/[id]/student-tabs";
 
-type Child = {
-  id: string;
-  first_name: string;
-  last_name: string;
-  school: string | null;
-};
-
-async function loadChildren(user: User) {
-  const params: unknown[] = [];
-  const { rows } = await query<Child>(
-    `SELECT s.id, s.first_name, s.last_name, (
-       SELECT sc.school_name || ' · ' || CASE e.grade_level
-         WHEN 'K' THEN 'Kindergarten' ELSE 'Grade ' || e.grade_level END
-       FROM public.enrollments e JOIN public.schools sc USING (school_id)
-       WHERE e.student_uuid = s.id
-       ORDER BY e.entry_date DESC, e.enrollment_id LIMIT 1
-     ) AS school
-     FROM public.students s WHERE ${visibleStudents(user, "s.id", params)}
-     ORDER BY s.first_name, s.last_name, s.id`,
-    params,
-  );
-  return rows;
-}
-
-/** A student's own record, or a parent's children to choose from. */
+/** Opens a family's only student, or lists a parent's children. */
 export default async function FamilyHome({ user }: { user: User }) {
   if (!can(user, "students")) return <NoAccess />;
 
@@ -54,11 +30,7 @@ export default async function FamilyHome({ user }: { user: User }) {
       </p>
     );
   }
-  if (children.length === 1) {
-    const [{ id }] = children;
-    await logAccess(user, "Viewed student", { studentId: id });
-    return <StudentRecord id={id} user={user} />;
-  }
+  if (children.length === 1) redirect(studentPath(user, children[0].id));
 
   const photos = await getPhotoUrls(children.map((child) => child.id));
   return (
@@ -68,7 +40,7 @@ export default async function FamilyHome({ user }: { user: User }) {
         {children.map((child) => (
           <li key={child.id}>
             <Link
-              href={`/dashboard/students/${child.id}`}
+              href={studentPath(user, child.id)}
               className="flex items-center gap-4 rounded-xl border border-zinc-200 bg-white p-5 hover:border-blue-600 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-blue-400"
             >
               <StudentPhoto

@@ -68,7 +68,7 @@ export async function finishUpload(
     return false;
   }
 
-  revalidatePath(`/dashboard/students/${studentId}`);
+  revalidatePath(`/dashboard/students/${studentId}/profile`);
   return true;
 }
 
@@ -100,6 +100,6 @@ export async function deleteDocument(documentId: string) {
     return false;
   }
 
-  revalidatePath(`/dashboard/students/${studentId}`);
+  revalidatePath(`/dashboard/students/${studentId}/profile`);
   return true;
 }

@@ -14,6 +14,7 @@ import {
   type Filters,
 } from "./student-filters";
 import StudentPhoto from "./student-photo";
+import { studentPath } from "./students/[id]/student-tabs";
 
 const PAGE_SIZE = 25;
 
@@ -209,9 +210,11 @@ function PageLink({
 
 /** The rows of a list of students, each linking to the full record. */
 export function StudentTable({
+  user,
   rows,
   photoUrls,
 }: {
+  user: User;
   rows: StudentRow[];
   photoUrls: Map<string, string>;
 }) {
@@ -246,7 +249,7 @@ export function StudentTable({
                   />
                   <span>
                     <Link
-                      href={`/dashboard/students/${student.id}`}
+                      href={studentPath(user, student.id)}
                       className="font-medium text-blue-600 hover:underline dark:text-blue-400"
                     >
                       {student.last_name}, {student.first_name}
@@ -366,7 +369,7 @@ export default async function StudentList({
         </p>
       ) : (
         <>
-          <StudentTable rows={rows} photoUrls={photoUrls} />
+          <StudentTable user={user} rows={rows} photoUrls={photoUrls} />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               {total.toLocaleString("en-US")}{" "}

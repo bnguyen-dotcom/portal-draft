@@ -68,6 +68,8 @@ export default function Tabs({
       <ul className="flex gap-1">
         {allowed.map(({ label, href, sections }) => {
           const isActive =
+            // Families only have Home, so their students are part of it.
+            allowed.length === 1 ||
             pathname === href ||
             sections.some(
               (section) =>

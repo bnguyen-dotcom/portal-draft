@@ -76,10 +76,10 @@ async function findScopeProblem(
 function newRecordPath(table: string, row: Record<string, string>) {
   switch (table) {
     case "students":
-      return `/dashboard/students/${row.id}`;
+      return `/dashboard/students/${row.id}/profile`;
     case "enrollments":
     case "guardians":
-      return `/dashboard/students/${row.student_uuid}`;
+      return `/dashboard/students/${row.student_uuid}/profile`;
     case "schools":
       return `/dashboard/schools/${encodeURIComponent(row.school_id)}`;
     default:
@@ -229,5 +229,5 @@ export async function updateStudent(
   }
 
   revalidatePath("/dashboard", "layout");
-  redirect(`/dashboard/students/${id}`);
+  redirect(`/dashboard/students/${id}/profile`);
 }

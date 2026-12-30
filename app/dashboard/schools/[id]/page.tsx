@@ -149,6 +149,7 @@ async function SchoolDetails({
           ) : (
             <>
               <StudentTable
+                user={user}
                 rows={students.rows}
                 photoUrls={students.photoUrls}
               />

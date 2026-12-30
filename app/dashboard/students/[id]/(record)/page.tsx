@@ -1,0 +1,43 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import Card from "../card";
+import StudentChanges from "../student-changes";
+import StudentDashboard from "../student-dashboard";
+import StudentTab from "../student-tab";
+
+export const metadata: Metadata = {
+  title: "Student overview | Portal",
+};
+
+export default function OverviewPage({
+  params,
+}: PageProps<"/dashboard/students/[id]">) {
+  return (
+    <StudentTab
+      params={params}
+      tab=""
+      render={(id) => (
+        <>
+          <Suspense
+            fallback={
+              <Card title="To do">
+                <p>Loading…</p>
+              </Card>
+            }
+          >
+            <StudentDashboard studentId={id} />
+          </Suspense>
+          <Suspense
+            fallback={
+              <Card title="Recent changes">
+                <p>Loading…</p>
+              </Card>
+            }
+          >
+            <StudentChanges studentId={id} />
+          </Suspense>
+        </>
+      )}
+    />
+  );
+}
