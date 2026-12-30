@@ -27,9 +27,11 @@ const families: Group[] = ["student", "parent"];
 export const isFamily = (group: Group | null) =>
   group !== null && families.includes(group);
 
-/** These groups see whole schools or districts, so they also need a code. */
-export const needsTwoStep = (group: Group | null) =>
-  group === "admin" || group === "district";
+/**
+ * Admins also need a code from an authenticator app. District staff should
+ * too before real students are added: it's off while the app is reviewed.
+ */
+export const needsTwoStep = (group: Group | null) => group === "admin";
 
 type Details = {
   label: string;
