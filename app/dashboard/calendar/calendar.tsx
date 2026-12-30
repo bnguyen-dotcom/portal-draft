@@ -144,9 +144,12 @@ function summarize(meetings: Meeting[], index: number, showNames: boolean) {
   return meetings
     .map(({ student, allDay, classes }) => {
       const periods = classes.map((item) => item.period).join(", ");
+      const label = classes.length === 1 ? "Period" : "Periods";
       const text = allDay
         ? "All day"
-        : `${classes[0].bell_schedule === "odd_even" ? `${rotation(index)}: periods` : "Periods"} ${periods}`;
+        : classes[0].bell_schedule === "odd_even"
+          ? `${rotation(index)}: ${label.toLowerCase()} ${periods}`
+          : `${label} ${periods}`;
       return showNames ? `${student}: ${text}` : text;
     })
     .join(" · ");
