@@ -47,6 +47,9 @@ export function TermNote({ item, term }: { item: SchoolClass; term: GradeTerm })
       "Grades can't be entered until an admin sets this year's grading periods.";
   } else if (state === "upcoming") {
     note = `${label} grades open on ${period?.from_day}.`;
+    if (item.canEnter && term !== "final") {
+      note += " You can add assignments now, and students will see them.";
+    }
   } else if (state === "open") {
     note = item.canEnter
       ? `You can change ${label.toLowerCase()} grades until the end of ${period?.closes_on}.`

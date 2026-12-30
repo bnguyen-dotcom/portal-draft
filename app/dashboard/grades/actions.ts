@@ -45,14 +45,22 @@ const logError = (what: string, error: unknown) =>
     (error as { code?: string }).code ?? "no error code",
   );
 
-/** Returns the class if its teacher can enter this term's grades now. */
-async function loadEditable(user: User, classId: string, term: GradeTerm) {
+/**
+ * Returns the class if its teacher can enter this term's grades now. With
+ * `canPlan`, a term that hasn't started yet is fine too.
+ */
+async function loadEditable(
+  user: User,
+  classId: string,
+  term: GradeTerm,
+  canPlan = false,
+) {
   if (!can(user, "enter_grades")) return NOT_ALLOWED;
   const item = await loadClass(user, classId);
   if (!item?.canEnter) return NOT_ALLOWED;
   const state = termState(item, term);
   const label = termLabels[term];
-  if (state === "open") return item;
+  if (state === "open" || (canPlan && state === "upcoming")) return item;
   if (state === "upcoming") return `${label} grades aren't open yet.`;
   if (state === "unset") {
     return "An admin needs to set this year's grading periods first.";
@@ -61,10 +69,10 @@ async function loadEditable(user: User, classId: string, term: GradeTerm) {
 }
 
 /**
- * The same rule in SQL, checked again as the grades save. $1 is the class, $2
+ * The same rules in SQL, checked again as the changes save. $1 is the class, $2
  * the term, $3 the teacher's ids and $4 today's date.
  */
-const isEditable = `EXISTS (
+const isPlannable = (extra = "") => `EXISTS (
   SELECT 1 FROM public.classes c
   JOIN public.schools sc USING (school_id)
   JOIN public.grading_periods p
@@ -72,7 +80,8 @@ const isEditable = `EXISTS (
   WHERE c.class_id = $1::bigint AND c.teacher_id = ANY ($3::uuid[])
     AND c.school_year = (SELECT max(school_year) FROM public.classes)
     AND p.term = CASE $2::text WHEN 'fall' THEN 'fall' ELSE 'spring' END
-    AND $4::date BETWEEN p.from_day AND p.closes_on)`;
+    AND $4::date <= p.closes_on ${extra})`;
+const isEditable = isPlannable("AND $4::date >= p.from_day");
 const editableParams = (user: User, classId: string, term: GradeTerm) => [
   classId,
   term,
@@ -111,7 +120,7 @@ export async function saveAssignment(
     return failed("Enter a title of up to 100 characters.");
   }
   try {
-    const item = await loadEditable(user, classId, term);
+    const item = await loadEditable(user, classId, term, true);
     if (typeof item === "string") return failed(item);
     const period = item.periods.find((dates) => dates.term === term)!;
     if (!isDay(dueOn) || dueOn < period.from_day || dueOn > period.to_day) {
@@ -141,14 +150,14 @@ export async function saveAssignment(
             `INSERT INTO public.assignments
                (class_id, term, title, points, due_on, updated_by)
              SELECT $1::bigint, $2::text, $5, $6::numeric, $7::date, $8
-             WHERE ${isEditable} RETURNING assignment_id`,
+             WHERE ${isPlannable()} RETURNING assignment_id`,
             params,
           )
         : await query(
             `UPDATE public.assignments a SET title = $5, points = $6::numeric,
                due_on = $7::date, updated_by = $8, updated_at = now()
              WHERE a.assignment_id = $9::bigint AND a.class_id = $1::bigint
-               AND a.term = $2::text AND ${isEditable}
+               AND a.term = $2::text AND ${isPlannable()}
                AND NOT EXISTS (SELECT 1 FROM public.assignment_scores s
                  WHERE s.assignment_id = a.assignment_id
                    AND s.score > $6::numeric)
@@ -184,13 +193,13 @@ export async function deleteAssignment(
     return failed("That request isn't valid.");
   }
   try {
-    const item = await loadEditable(user, classId, term);
+    const item = await loadEditable(user, classId, term, true);
     if (typeof item === "string") return failed(item);
     const { rows } = await query<{ title: string }>(
       `WITH target AS (
          SELECT a.assignment_id, a.title FROM public.assignments a
          WHERE a.assignment_id = $5::bigint AND a.class_id = $1::bigint
-           AND a.term = $2::text AND ${isEditable}
+           AND a.term = $2::text AND ${isPlannable()}
        ), logged AS (
          INSERT INTO public.grade_changes (class_id, student_uuid, item,
            old_value, new_value, reason, user_id, changed_by)

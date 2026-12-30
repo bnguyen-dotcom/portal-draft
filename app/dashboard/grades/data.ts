@@ -68,6 +68,10 @@ export function termState(item: SchoolClass, term: GradeTerm): TermState {
   return day <= period.closes_on ? "open" : "closed";
 }
 
+/** Whether this person can add and change the term's assignments. */
+export const canPlan = (item: SchoolClass, term: GradeTerm) =>
+  item.canEnter && ["open", "upcoming"].includes(termState(item, term));
+
 export type Assignment = {
   assignment_id: string;
   term: Term;

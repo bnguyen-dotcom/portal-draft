@@ -5,7 +5,13 @@ import { Suspense } from "react";
 import { today } from "../../../lib/school-calendar";
 import { can, requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
-import { loadClass, loadGradebook, periodFor, termState } from "../data";
+import {
+  canPlan,
+  loadClass,
+  loadGradebook,
+  periodFor,
+  termState,
+} from "../data";
 import { BackLink, describeClass, failed, LoadError, TermNote } from "../parts";
 import {
   averageGrades,
@@ -128,7 +134,7 @@ async function Gradebook({
               })}
             </ul>
           )}
-          {canEdit && period && (
+          {canPlan(item, term) && period && (
             <details className="mt-4">
               <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-600">
                 Add an assignment

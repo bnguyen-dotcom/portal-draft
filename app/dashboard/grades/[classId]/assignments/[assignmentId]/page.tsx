@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { can, requireUser } from "../../../../../lib/session";
 import { NoAccess } from "../../../../allowed";
 import {
+  canPlan,
   loadAssignment,
   loadClass,
   loadGradebook,
@@ -76,7 +77,7 @@ async function Scores({
           value: scores[assignmentId] ?? "",
         }))}
       />
-      {canEdit && period && (
+      {canPlan(item, term) && period && (
         <details className={`mt-6 p-5 ${boxClass}`}>
           <summary className="cursor-pointer rounded font-medium focus-visible:outline-2 focus-visible:outline-blue-600">
             Edit or delete this assignment
