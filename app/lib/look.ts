@@ -1,3 +1,5 @@
+import { isHex, readableColor } from "./color";
+
 /** How the portal can look. Used by both the browser and the server. */
 export const lookOptions = {
   color: {
@@ -8,6 +10,7 @@ export const lookOptions = {
     green: "Green",
     teal: "Teal",
     gray: "Gray",
+    custom: "Custom",
   },
   style: { colorful: "Colorful", simple: "Simple" },
   theme: { system: "Same as my device", light: "Light", dark: "Dark" },
@@ -27,7 +30,13 @@ export const lookOptions = {
 
 type Options = typeof lookOptions;
 export type LookPart = keyof Options;
-export type Look = { [Part in LookPart]: keyof Options[Part] };
+export type Look = { [Part in LookPart]: keyof Options[Part] } & {
+  /** The color to use when `color` is "custom", as "#rrggbb". */
+  custom: string;
+};
+
+/** Where the tabs are. The button beside Settings moves them. */
+export type TabsPlace = "top" | "side";
 
 export const lookParts = Object.keys(lookOptions) as LookPart[];
 
@@ -37,20 +46,28 @@ export const defaultLook: Look = {
   theme: "system",
   font: "standard",
   size: "medium",
+  custom: "#155dfc",
 };
 
 /** Reads a saved look, using the default for anything missing or unknown. */
 export function readLook(saved: unknown): Look {
   const values = (saved ?? {}) as Record<string, unknown>;
-  return Object.fromEntries(
+  const parts = Object.fromEntries(
     lookParts.map((part) => {
       const value = values[part];
       const isKnown =
         typeof value === "string" && Object.hasOwn(lookOptions[part], value);
       return [part, isKnown ? value : defaultLook[part]];
     }),
-  ) as Look;
+  ) as Omit<Look, "custom">;
+  return {
+    ...parts,
+    custom: isHex(values.custom) ? values.custom : defaultLook.custom,
+  };
 }
+
+export const readTabs = (saved: unknown): TabsPlace =>
+  (saved as { tabs?: unknown } | null)?.tabs === "side" ? "side" : "top";
 
 const STORAGE_KEY = "portal-look";
 
@@ -59,19 +76,33 @@ export function showLook(look: Look) {
   for (const part of lookParts) {
     document.documentElement.setAttribute(`data-${part}`, look[part]);
   }
+  document.documentElement.style.setProperty(
+    "--custom",
+    readableColor(look.custom),
+  );
 }
 
+export const showTabs = (place: TabsPlace) =>
+  document.documentElement.setAttribute("data-tabs", place);
+
 // Private windows can refuse storage. Then the look just arrives a bit later.
-export function rememberLook(look: Look) {
+function remember(changes: Record<string, string>) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(look));
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, ...changes }));
   } catch {}
 }
+
+export const rememberLook = (look: Look) =>
+  remember({ ...look, accent: readableColor(look.custom) });
+export const rememberTabs = (tabs: TabsPlace) => remember({ tabs });
 
 export function forgetLook() {
   for (const part of lookParts) {
     document.documentElement.removeAttribute(`data-${part}`);
   }
+  document.documentElement.removeAttribute("data-tabs");
+  document.documentElement.style.removeProperty("--custom");
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {}
@@ -89,4 +120,4 @@ export function restoreLook() {
 }
 
 /** Runs before the first paint, so a page doesn't flash the default look. */
-export const lookScript = `try{var l=JSON.parse(localStorage.getItem("${STORAGE_KEY}")||"{}");${JSON.stringify(lookParts)}.forEach(function(p){if(typeof l[p]==="string")document.documentElement.setAttribute("data-"+p,l[p])})}catch(e){}`;
+export const lookScript = `try{var l=JSON.parse(localStorage.getItem("${STORAGE_KEY}")||"{}");${JSON.stringify([...lookParts, "tabs"])}.forEach(function(p){if(typeof l[p]==="string")document.documentElement.setAttribute("data-"+p,l[p])});if(typeof l.accent==="string")document.documentElement.style.setProperty("--custom",l.accent)}catch(e){}`;

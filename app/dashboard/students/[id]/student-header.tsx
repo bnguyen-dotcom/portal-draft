@@ -96,6 +96,7 @@ export default async function StudentHeader({
       <StudentNav
         id={id}
         tabs={tabsFor(user)}
+        isMain={isFamily(user.group)}
         family={(data?.family ?? []).map((child) => ({
           id: child.id,
           name: child.first_name,

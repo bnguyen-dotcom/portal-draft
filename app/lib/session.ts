@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { query } from "./db";
-import { type Look, readLook } from "./look";
+import { isNotice, type Notice } from "../dashboard/calendar/notice";
+import { type Look, readLook, readTabs, type TabsPlace } from "./look";
 import {
   type Group,
   isGroup,
@@ -32,6 +33,10 @@ export type User = {
   /** They must use an authenticator app, and this session didn't. */
   lacksTwoStep: boolean;
   look: Look;
+  /** Where the tabs are. */
+  tabs: TabsPlace;
+  /** How far ahead their calendar announces things. */
+  notice: Notice;
   /** "MM-DD", if they've entered it. A student's is in their record instead. */
   birthday: string | null;
 };
@@ -99,6 +104,8 @@ type UserRow = {
   group_settings: Settings | null;
   used_two_step: boolean;
   look: unknown;
+  notice_count: number;
+  notice_unit: string;
   birthday: string | null;
 };
 
@@ -154,6 +161,10 @@ export async function loadUser(token: string): Promise<User | null> {
     scope: getScope(group, row),
     lacksTwoStep: needsTwoStep(group) && !row.used_two_step,
     look: readLook(row.look),
+    tabs: readTabs(row.look),
+    notice: isNotice(row.notice_count, row.notice_unit)
+      ? ({ count: row.notice_count, unit: row.notice_unit } as Notice)
+      : { count: 1, unit: "weeks" },
     birthday: row.birthday,
   };
 }

@@ -75,7 +75,7 @@ export default function Tabs({
     return !permission || permissions.includes(permission);
   });
   return (
-    <nav aria-label="Main" className="mx-auto max-w-5xl overflow-x-auto">
+    <nav aria-label="Main" className="main-tabs mx-auto max-w-5xl overflow-x-auto">
       <ul className="flex gap-1">
         {allowed.map(({ label, href, sections }) => {
           const isActive =

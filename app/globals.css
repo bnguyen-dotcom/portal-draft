@@ -115,6 +115,18 @@ body {
   --color-blue-950: var(--color-slate-950);
 }
 
+/* app/lib/look.ts sets --custom, dark enough for white text. */
+[data-color="custom"] {
+  --color-blue-100: color-mix(in oklab, var(--custom) 14%, white);
+  --color-blue-200: color-mix(in oklab, var(--custom) 28%, white);
+  --color-blue-400: color-mix(in oklab, var(--custom) 55%, white);
+  --color-blue-500: color-mix(in oklab, var(--custom) 85%, white);
+  --color-blue-600: var(--custom);
+  --color-blue-700: color-mix(in oklab, var(--custom) 86%, black);
+  --color-blue-900: color-mix(in oklab, var(--custom) 58%, black);
+  --color-blue-950: color-mix(in oklab, var(--custom) 38%, black);
+}
+
 [data-swatch] {
   --swatch: #155dfc;
 }
@@ -184,5 +196,81 @@ body {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --page-tint: var(--color-blue-950);
+  }
+}
+
+/* The button that moves the tabs shows where they'd go. */
+:root:not([data-tabs="side"]) .tabs-to-top,
+:root[data-tabs="side"] .tabs-to-side {
+  display: none;
+}
+
+/*
+ * Tabs down the right side. The header stays at the top of the window, 4rem
+ * tall, with the tabs in a column below it. Phones keep them across the top.
+ */
+@media (min-width: 48rem) {
+  :root[data-tabs="side"] {
+    --side: 11rem;
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    header ~ main {
+      padding-right: calc(var(--side) + 1.5rem);
+    }
+    .tabs-space {
+      display: none;
+    }
+    .main-tabs {
+      position: fixed;
+      top: calc(4rem + 1px);
+      right: 0;
+      bottom: 0;
+      width: var(--side);
+      padding-top: 0.75rem;
+      overflow-y: auto;
+      background: inherit;
+      border-left: 1px solid;
+      border-color: inherit;
+    }
+    /* A family's record tabs go below Home, their only other tab. */
+    .family-tabs {
+      position: fixed;
+      top: calc(4rem + 1px + 0.75rem + 2.75rem);
+      right: 0;
+      z-index: 21;
+      width: calc(var(--side) - 1px);
+      margin: 0;
+      border: 0;
+    }
+    &:has(.family-tabs) .main-tabs a {
+      border-color: transparent;
+    }
+    :is(.main-tabs, .family-tabs) {
+      ul {
+        flex-direction: column;
+        gap: 0;
+      }
+      a {
+        border-bottom-width: 0;
+        border-left-width: 4px;
+        padding-inline: 1rem;
+      }
+    }
+  }
+  :root[data-tabs="side"]:not([data-style="simple"]) .family-tabs a {
+    color: white;
+    outline-color: white;
+    border-color: transparent;
+
+    &:hover {
+      border-color: rgb(255 255 255 / 50%);
+    }
+    &[aria-current] {
+      border-color: white;
+    }
   }
 }

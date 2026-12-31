@@ -9,10 +9,13 @@ export default function StudentNav({
   id,
   tabs,
   family,
+  isMain,
 }: {
   id: string;
   tabs: StudentTab[];
   family: { id: string; name: string }[];
+  /** For families these are the main tabs, so they can move to the side too. */
+  isMain: boolean;
 }) {
   const current = usePathname().split("/")[4] ?? "";
   return (
@@ -41,7 +44,7 @@ export default function StudentNav({
       )}
       <nav
         aria-label="Student record"
-        className="mt-6 overflow-x-auto border-b border-zinc-300 dark:border-zinc-800"
+        className={`mt-6 overflow-x-auto border-b border-zinc-300 dark:border-zinc-800 ${isMain ? "family-tabs" : ""}`}
       >
         <ul className="flex sm:gap-1">
           {tabs.map((tab) => (

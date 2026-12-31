@@ -3,6 +3,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const toTime = (day: string) => Date.parse(`${day}T00:00:00Z`);
 const toDay = (time: number) => new Date(time).toISOString().slice(0, 10);
 
+export const daysBetween = (from: string, to: string) =>
+  Math.round((toTime(to) - toTime(from)) / DAY);
+
 export const addDays = (day: string, count: number) =>
   toDay(toTime(day) + count * DAY);
 
@@ -69,7 +72,7 @@ export function holidaysIn(year: number) {
 }
 
 export type CalendarEvent = {
-  kind: "holiday" | "closed" | "birthday" | "school" | "event";
+  kind: "holiday" | "closed" | "birthday" | "school" | "event" | "due";
   label: string;
 };
 
@@ -81,7 +84,11 @@ function nameBreak(days: string[]) {
   if (days.length < 4) return "No school";
   const has = (monthDay: string) => days.some((day) => day.endsWith(monthDay));
   if (has("-12-25") || has("-12-24") || has("-01-01")) return "Winter break";
-  if (days.some((day) => holidaysIn(+day.slice(0, 4)).get(day) === "Thanksgiving Day")) {
+  if (
+    days.some(
+      (day) => holidaysIn(+day.slice(0, 4)).get(day) === "Thanksgiving Day",
+    )
+  ) {
     return "Thanksgiving break";
   }
   return ["03", "04"].includes(days[0].slice(5, 7))
@@ -97,6 +104,7 @@ export function createCalendar({
   birthday = null,
   names = {},
   schoolEvents = [],
+  work = [],
 }: {
   years: SchoolYear[];
   /** "MM-DD" */
@@ -104,7 +112,13 @@ export function createCalendar({
   /** What the district calls a day off, by date. */
   names?: Record<string, string>;
   schoolEvents?: SchoolEvent[];
+  /** Assignments, on the day they're due. */
+  work?: { day: string; label: string }[];
 }) {
+  const due = new Map<string, CalendarEvent[]>();
+  for (const { day, label } of work) {
+    due.set(day, [...(due.get(day) ?? []), { kind: "due", label }]);
+  }
   const schoolDays = new Map<string, SchoolDay>();
   const closed = new Map<string, string>();
   const school = new Map<string, string>();
@@ -113,12 +127,18 @@ export function createCalendar({
     .sort((a, b) => (a.days[0] < b.days[0] ? -1 : 1));
 
   sorted.forEach(({ name, days }, position) => {
-    days.forEach((day, index) => schoolDays.set(day, { schoolYear: name, index }));
+    days.forEach((day, index) =>
+      schoolDays.set(day, { schoolYear: name, index }),
+    );
     school.set(days[0], "First day of school");
     school.set(days[days.length - 1], "Last day of school");
 
     let gap: string[] = [];
-    for (let day = days[0]; day <= days[days.length - 1]; day = addDays(day, 1)) {
+    for (
+      let day = days[0];
+      day <= days[days.length - 1];
+      day = addDays(day, 1)
+    ) {
       if (!isWeekday(day)) continue;
       if (!schoolDays.has(day)) {
         gap.push(day);
@@ -132,8 +152,7 @@ export function createCalendar({
     }
     // Until next year's calendar is in, only June and July are sure to be off.
     const last = days[days.length - 1];
-    const next =
-      sorted[position + 1]?.days[0] ?? `${last.slice(0, 4)}-08-01`;
+    const next = sorted[position + 1]?.days[0] ?? `${last.slice(0, 4)}-08-01`;
     for (let day = addDays(last, 1); day < next; day = addDays(day, 1)) {
       if (isWeekday(day)) closed.set(day, "Summer break");
     }
@@ -160,7 +179,8 @@ export function createCalendar({
     schoolDay: (day: string) => schoolDays.get(day),
     events(day: string): CalendarEvent[] {
       const events: CalendarEvent[] = [];
-      if (isBirthday(day)) events.push({ kind: "birthday", label: "Your birthday" });
+      if (isBirthday(day))
+        events.push({ kind: "birthday", label: "Your birthday" });
       const holiday = holidayOn(day);
       const closure = closed.get(day);
       if (holiday) {
@@ -176,7 +196,7 @@ export function createCalendar({
       for (const { label, from, to } of schoolEvents) {
         if (from <= day && day <= to) events.push({ kind: "event", label });
       }
-      return events;
+      return [...events, ...(due.get(day) ?? [])];
     },
   };
 }

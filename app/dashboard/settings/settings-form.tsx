@@ -1,6 +1,11 @@
 "use client";
 
-import { useActionState, useEffectEvent, useLayoutEffect, useState } from "react";
+import {
+  useActionState,
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+} from "react";
 import {
   defaultLook,
   type Look,
@@ -19,6 +24,7 @@ import {
 } from "../grades/styles";
 import { SaveMessage } from "../users/access-fields";
 import { saveSettings } from "./actions";
+import CustomColor from "./custom-color";
 
 const headings: Record<LookPart, string> = {
   color: "Color",
@@ -53,9 +59,7 @@ function Choices({
             key={value}
             // These show each choice's own color, font or size.
             data-swatch={part === "color" ? value : undefined}
-            data-sample={
-              part === "font" || part === "size" ? value : undefined
-            }
+            data-sample={part === "font" || part === "size" ? value : undefined}
             className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 has-checked:border-blue-600 has-checked:bg-blue-100 has-checked:ring-1 has-checked:ring-blue-600 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue-600 dark:border-zinc-700 dark:hover:bg-zinc-900 dark:has-checked:border-blue-400 dark:has-checked:bg-blue-950"
           >
             <input
@@ -70,12 +74,21 @@ function Choices({
               <span
                 aria-hidden="true"
                 className="size-5 rounded-full bg-(--swatch)"
+                style={
+                  value === "custom" ? { background: look.custom } : undefined
+                }
               />
             )}
             {label}
           </label>
         ))}
       </div>
+      {part === "color" && look.color === "custom" && (
+        <CustomColor
+          value={look.custom}
+          onChange={(custom) => onChange({ ...look, custom })}
+        />
+      )}
     </fieldset>
   );
 }
@@ -104,6 +117,7 @@ export default function SettingsForm({
   return (
     <form onSubmit={submitTo(action)} className="flex flex-col gap-6">
       <section className={`flex flex-col gap-6 p-6 ${boxClass}`}>
+        <input type="hidden" name="custom" value={look.custom} />
         <div>
           <h2 className="text-lg font-semibold">Appearance</h2>
           <p className={mutedClass}>

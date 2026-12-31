@@ -6,6 +6,7 @@ import { isFamily } from "../lib/permissions";
 import { getUser } from "../lib/session";
 import ApplyLook from "./apply-look";
 import Tabs from "./tabs";
+import TabsToggle from "./tabs-toggle";
 
 async function AllowedTabs() {
   const user = await getUser();
@@ -22,7 +23,7 @@ async function AllowedTabs() {
 
 async function SavedLook() {
   const user = await getUser();
-  return user && <ApplyLook look={user.look} />;
+  return user && <ApplyLook look={user.look} tabs={user.tabs} />;
 }
 
 const buttonClass =
@@ -41,6 +42,7 @@ export default function DashboardLayout({
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between">
           <span className="text-lg font-semibold">Portal</span>
           <div className="flex gap-2">
+            <TabsToggle className={buttonClass} />
             <Link href="/dashboard/settings" className={buttonClass}>
               Settings
             </Link>
@@ -51,7 +53,7 @@ export default function DashboardLayout({
             </form>
           </div>
         </div>
-        <Suspense fallback={<div className="h-11" />}>
+        <Suspense fallback={<div className="tabs-space h-11" />}>
           <AllowedTabs />
         </Suspense>
         <Suspense>

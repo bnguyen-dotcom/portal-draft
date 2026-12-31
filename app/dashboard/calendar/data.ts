@@ -3,6 +3,7 @@ import { query } from "../../lib/db";
 import { isFamily } from "../../lib/permissions";
 import { today } from "../../lib/school-calendar";
 import { can, type User } from "../../lib/session";
+import type { Notice } from "./notice";
 import {
   type Bells,
   formatClock,
@@ -23,6 +24,9 @@ export type ScheduledClass = Bells & {
   student: string;
 };
 
+/** An assignment. `done` means it's been graded or excused. */
+export type Work = { day: string; label: string; done: boolean };
+
 export type CalendarData = {
   today: string;
   years: SchoolYear[];
@@ -33,6 +37,8 @@ export type CalendarData = {
   classes: ScheduledClass[];
   /** Schools with odd and even days, for staff who don't teach. */
   rotating: (Bells & { school_name: string })[];
+  work: Work[];
+  notice: Notice;
 };
 
 const bells = `sc.bell_schedule, sc.first_class_at::text, sc.class_minutes,
@@ -73,6 +79,72 @@ async function loadClasses(user: User, studentId?: string) {
   return rows;
 }
 
+/** This year's assignments: a student's own, or the ones a teacher gave. */
+async function loadWork(user: User, studentId?: string): Promise<Work[]> {
+  // Someone who sees whole schools would get thousands.
+  if (
+    !can(user, "grades") ||
+    !["classes", "family"].includes(user.scope.type)
+  ) {
+    return [];
+  }
+  const params: unknown[] = [];
+  type Row = {
+    day: string;
+    title: string;
+    course_name: string;
+    /** The child's name, or the periods it's for. */
+    who: string | null;
+    done: boolean;
+  };
+  if (user.scope.type === "classes") {
+    params.push(user.scope.teacherIds);
+    const { rows } = await query<Row>(
+      `SELECT a.due_on::text AS day, a.title, c.course_name, false AS done,
+         'Period ' || string_agg(c.period::text, ', ' ORDER BY c.period) AS who
+       FROM public.assignments a JOIN public.classes c USING (class_id)
+       WHERE c.teacher_id = ANY ($1::uuid[])
+         AND c.school_year = (SELECT max(school_year) FROM public.classes)
+       GROUP BY a.due_on, a.title, c.course_name
+       ORDER BY a.due_on, min(c.period), c.course_name, a.title`,
+      params,
+    );
+    return rows.map(describeWork);
+  }
+  params.push(studentId ?? null);
+  const { rows } = await query<Row>(
+    `WITH work AS (
+       SELECT a.due_on, a.title, a.assignment_id, c.course_name, c.period,
+         s.id AS student_id, coalesce(s.preferred_name, s.first_name) AS name,
+         r.assignment_id IS NOT NULL AND r.status IS DISTINCT FROM 'missing'
+           AS done
+       FROM public.students s
+       JOIN public.student_classes g ON g.student_uuid = s.id
+       JOIN public.classes c USING (class_id)
+       JOIN public.assignments a USING (class_id)
+       LEFT JOIN public.assignment_scores r
+         ON r.assignment_id = a.assignment_id AND r.student_uuid = s.id
+       WHERE ($1::uuid IS NULL OR s.id = $1) AND g.left_on IS NULL
+         AND ${visibleStudents(user, "s.id", params)}
+         AND c.school_year = (SELECT max(school_year) FROM public.classes)
+     )
+     SELECT due_on::text AS day, title, course_name, done,
+       CASE WHEN (SELECT count(DISTINCT student_id) FROM work) > 1
+         THEN name END AS who
+     FROM work ORDER BY due_on, name, period, assignment_id`,
+    params,
+  );
+  return rows.map(describeWork);
+
+  function describeWork({ day, title, course_name, who, done }: Row) {
+    return {
+      day,
+      done,
+      label: `${course_name}: ${title}${who ? ` · ${who}` : ""}`,
+    };
+  }
+}
+
 /** An SQL query for the districts whose calendar this person follows. */
 function districtsOf(user: User, params: unknown[]) {
   return user.scope.type === "family"
@@ -89,10 +161,10 @@ const oneDistrict = (user: User, params: unknown[]) => `(
   HAVING count(DISTINCT district_id) = 1)`;
 
 async function loadNames(user: User) {
-  const params: unknown[] = [today()];
+  const params: unknown[] = [];
   const { rows } = await query<{ day: string; label: string }>(
     `SELECT day::text, label FROM public.days_off
-     WHERE district_id = ${oneDistrict(user, params)} AND day >= $1::date - 365`,
+     WHERE district_id = ${oneDistrict(user, params)}`,
     params,
   );
   return Object.fromEntries(rows.map(({ day, label }) => [day, label]));
@@ -100,14 +172,14 @@ async function loadNames(user: User) {
 
 /** Events at this person's schools, or at their children's. */
 async function loadEvents(user: User, studentId?: string) {
-  const params: unknown[] = [today()];
+  const params: unknown[] = [];
   let schools = `SELECT s.school_id, s.district_id FROM public.schools s
     WHERE ${user.scope.type === "family" ? "FALSE" : visibleSchools(user, "s.school_id", params)}`;
   if (user.scope.type === "family") {
     params.push(studentId ?? null);
     schools = `SELECT DISTINCT ON (e.student_uuid) e.school_id, e.district_id
       FROM public.enrollments e
-      WHERE ($2::uuid IS NULL OR e.student_uuid = $2)
+      WHERE ($1::uuid IS NULL OR e.student_uuid = $1)
         AND ${visibleStudents(user, "e.student_uuid", params)}
       ORDER BY e.student_uuid, e.entry_date DESC, e.enrollment_id`;
   }
@@ -126,10 +198,9 @@ async function loadEvents(user: User, studentId?: string) {
          THEN sc.school_name END AS school
      FROM public.school_events e
      LEFT JOIN public.schools sc ON sc.school_id = e.school_id
-     WHERE e.ends_on >= $1::date - 365
-       AND (e.school_id IN (SELECT school_id FROM mine)
-         OR (e.school_id IS NULL
-           AND e.district_id IN (SELECT district_id FROM mine)))
+     WHERE e.school_id IN (SELECT school_id FROM mine)
+       OR (e.school_id IS NULL
+         AND e.district_id IN (SELECT district_id FROM mine))
      ORDER BY e.starts_on, e.starts_at NULLS FIRST, e.event_id`,
     params,
   );
@@ -142,13 +213,14 @@ async function loadEvents(user: User, studentId?: string) {
   }));
 }
 
+/** Every school year on record, since people can look back at any month. */
 async function loadYears(user: User) {
-  const params: unknown[] = [today()];
+  const params: unknown[] = [];
   const { rows } = await query<SchoolYear>(
     `SELECT school_year AS name, array_agg(day::text ORDER BY day) AS days
      FROM public.school_days
      WHERE district_id = ${oneDistrict(user, params)}
-     GROUP BY school_year HAVING max(day) >= $1::date - 365`,
+     GROUP BY school_year`,
     params,
   );
   return rows;
@@ -184,7 +256,7 @@ export async function loadCalendar(
   user: User,
   studentId?: string,
 ): Promise<CalendarData> {
-  const [years, names, schoolEvents, birthday, classes, rotating] =
+  const [years, names, schoolEvents, birthday, classes, rotating, work] =
     await Promise.all([
       loadYears(user),
       loadNames(user),
@@ -192,6 +264,7 @@ export async function loadCalendar(
       loadBirthday(user),
       loadClasses(user, studentId),
       loadRotating(user),
+      loadWork(user, studentId),
     ]);
   return {
     today: today(),
@@ -201,5 +274,7 @@ export async function loadCalendar(
     birthday,
     classes,
     rotating,
+    work,
+    notice: user.notice,
   };
 }

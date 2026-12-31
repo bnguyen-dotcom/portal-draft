@@ -2,8 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { isHex } from "../../lib/color";
 import { query } from "../../lib/db";
-import { lookOptions, lookParts, readLook } from "../../lib/look";
+import {
+  lookOptions,
+  lookParts,
+  readLook,
+  type TabsPlace,
+} from "../../lib/look";
 import { getUser } from "../../lib/session";
 import type { SaveState } from "../grades/actions";
 
@@ -25,6 +31,9 @@ export async function saveSettings(
   );
   if (!isKnown) return failed("Choose one of the options for each setting.");
 
+  const custom = String(formData.get("custom") ?? "");
+  if (!isHex(custom)) return failed("Enter a color such as #1a7f64.");
+
   // Students' birthdays come from their record, so they can't change them.
   let birthday = user.birthday;
   if (user.group !== "student") {
@@ -45,9 +54,9 @@ export async function saveSettings(
 
   try {
     await query(
-      `UPDATE public.portal_users SET look = $2, birthday = $3
+      `UPDATE public.portal_users SET look = look || $2::jsonb, birthday = $3
        WHERE user_id = $1`,
-      [user.id, JSON.stringify(readLook(values)), birthday],
+      [user.id, JSON.stringify(readLook({ ...values, custom })), birthday],
     );
   } catch (error) {
     console.error(
@@ -58,4 +67,26 @@ export async function saveSettings(
   }
   revalidatePath("/dashboard", "layout");
   return { message: "Saved.", isError: false };
+}
+
+/** Saves where the signed-in person's own tabs are. */
+export async function saveTabs(place: TabsPlace): Promise<boolean> {
+  const user = await getUser();
+  if (!user) redirect("/");
+  if (place !== "top" && place !== "side") return false;
+  try {
+    await query(
+      `UPDATE public.portal_users
+       SET look = look || jsonb_build_object('tabs', $2::text)
+       WHERE user_id = $1`,
+      [user.id, place],
+    );
+    return true;
+  } catch (error) {
+    console.error(
+      "Saving the tabs' place failed:",
+      (error as { code?: string }).code ?? "no error code",
+    );
+    return false;
+  }
 }

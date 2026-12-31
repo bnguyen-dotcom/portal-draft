@@ -1,13 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { mutedClass, secondaryClass } from "../grades/styles";
+import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
+import Announcements from "./announcements";
 import type { CalendarData, ScheduledClass } from "./data";
 import {
   addDays,
   addMonths,
   type Calendar as SchoolCalendar,
-  type CalendarEvent,
   createCalendar,
   formatDay,
   listEvents,
@@ -15,35 +15,21 @@ import {
   periodTime,
   weekdayOf,
 } from "./days";
+import EventLabel, { eventColors, icons } from "./event-label";
 
 const views = { day: "Day", week: "Week", month: "Month" } as const;
 type View = keyof typeof views;
 
-const icons = { holiday: "★", closed: "✕", birthday: "🎂", school: "●", event: "◆" };
-const eventColors: Record<CalendarEvent["kind"], string> = {
-  holiday: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
-  closed: "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100",
-  birthday: "bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-200",
-  school: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200",
-  event: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
-};
+/** How many years the menu goes back and ahead. */
+const YEARS = 10;
+const months = Array.from({ length: 12 }, (_, index) =>
+  formatDay(`2024-${String(index + 1).padStart(2, "0")}-01`, { month: "long" }),
+);
 
 const longDay = (day: string) =>
   formatDay(day, { weekday: "long", month: "long", day: "numeric" });
 const shortDay = (day: string) =>
   formatDay(day, { weekday: "short", month: "short", day: "numeric" });
-
-function EventLabel({ event, dates }: { event: CalendarEvent; dates?: string }) {
-  return (
-    <span
-      className={`inline-block rounded-md px-2 py-0.5 text-sm font-medium ${eventColors[event.kind]}`}
-    >
-      <span aria-hidden="true">{icons[event.kind]}</span>{" "}
-      {dates && `${dates}: `}
-      {event.label}
-    </span>
-  );
-}
 
 type Meeting = { student: string; allDay: boolean; classes: ScheduledClass[] };
 
@@ -185,6 +171,12 @@ export default function Calendar({ data }: { data: CalendarData }) {
     cells.push(cell);
   }
 
+  const year = Number(day.slice(0, 4));
+  const thisYear = Number(today.slice(0, 4));
+  // The arrows can go further than the menu, so it always has the year shown.
+  const firstYear = Math.min(year, thisYear - YEARS);
+  const yearCount = Math.max(year, thisYear + YEARS) - firstYear + 1;
+
   const title = {
     day: formatDay(day, { month: "long", day: "numeric", year: "numeric" }),
     week: `${formatDay(week[0], { month: "short", day: "numeric" })} – ${formatDay(week[6], { month: "short", day: "numeric", year: "numeric" })}`,
@@ -241,9 +233,50 @@ export default function Calendar({ data }: { data: CalendarData }) {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold" aria-live="polite">
-          {title}
-        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2
+            className={
+              // The menus already say the month and year.
+              view === "month" ? "sr-only" : "mr-2 text-lg font-semibold"
+            }
+            aria-live="polite"
+          >
+            {title}
+          </h2>
+          <select
+            aria-label="Month"
+            value={Number(day.slice(5, 7)) - 1}
+            onChange={(event) =>
+              setDay(
+                addMonths(
+                  day,
+                  Number(event.target.value) - (Number(day.slice(5, 7)) - 1),
+                ),
+              )
+            }
+            className={`font-semibold ${inputClass}`}
+          >
+            {months.map((name, index) => (
+              <option key={name} value={index}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Year"
+            value={year}
+            onChange={(event) =>
+              setDay(addMonths(day, (Number(event.target.value) - year) * 12))
+            }
+            className={`font-semibold ${inputClass}`}
+          >
+            {Array.from({ length: yearCount }, (_, index) => (
+              <option key={index} value={firstYear + index}>
+                {firstYear + index}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
@@ -399,6 +432,13 @@ export default function Calendar({ data }: { data: CalendarData }) {
           </div>
         </div>
       )}
+
+      <Announcements
+        calendar={calendar}
+        work={data.work}
+        today={today}
+        saved={data.notice}
+      />
     </>
   );
 }
@@ -410,26 +450,42 @@ function MonthEvents({
   runs: ReturnType<typeof listEvents>;
   month: string;
 }) {
-  if (runs.length === 0) return null;
   const short = (day: string) =>
     formatDay(day, { month: "short", day: "numeric" });
+  const list = (items: typeof runs) => (
+    <ul className="flex flex-wrap gap-2">
+      {items.map((run, index) => (
+        <li key={index}>
+          <EventLabel
+            event={run}
+            dates={
+              run.from === run.to
+                ? short(run.from)
+                : `${short(run.from)} – ${short(run.to)}`
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+  const due = runs.filter(({ kind }) => kind === "due");
+  const others = runs.filter(({ kind }) => kind !== "due");
   return (
-    <section className="mt-5">
-      <h3 className="mb-2 font-semibold">In {month}</h3>
-      <ul className="flex flex-wrap gap-2">
-        {runs.map((run, index) => (
-          <li key={index}>
-            <EventLabel
-              event={run}
-              dates={
-                run.from === run.to
-                  ? short(run.from)
-                  : `${short(run.from)} – ${short(run.to)}`
-              }
-            />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <>
+      {others.length > 0 && (
+        <section className="mt-5">
+          <h3 className="mb-2 font-semibold">In {month}</h3>
+          {list(others)}
+        </section>
+      )}
+      {due.length > 0 && (
+        <details className="mt-5">
+          <summary className="cursor-pointer rounded font-semibold focus-visible:outline-2 focus-visible:outline-blue-600">
+            Due in {month} ({due.length})
+          </summary>
+          <div className="mt-2">{list(due)}</div>
+        </details>
+      )}
+    </>
   );
 }
