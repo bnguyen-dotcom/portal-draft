@@ -9,6 +9,7 @@ import type { SaveState } from "../grades/actions";
 import { isId } from "../grades/data";
 import { canChangeDays, canManageSchedule } from "./access";
 import { THIS_YEAR } from "./data";
+import { schoolYearOf } from "./next-year/school-year";
 import {
   canManage,
   type Checks,
@@ -440,12 +441,6 @@ export async function removeEvent(eventId: string): Promise<SaveState> {
 
 /** `confirm` is what to send back if the person is sure. */
 export type DaysState = (NonNullable<SaveState> & { confirm?: string }) | null;
-
-/** School years run from July, as in "2026-2027". */
-const schoolYearOf = (day: string) => {
-  const year = Number(day.slice(0, 4)) - (day.slice(5, 7) < "07" ? 1 : 0);
-  return `${year}-${year + 1}`;
-};
 
 /**
  * Turns a range of weekdays into days off or school days, for a district's

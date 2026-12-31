@@ -185,7 +185,11 @@ export async function savePlannedClass(
            NOT EXISTS (SELECT 1 FROM others WHERE teacher_id = $4::uuid)
              AS teacher_free,
            NOT EXISTS (SELECT 1 FROM others WHERE lower(room) = lower($7::text))
-             AS room_free
+             AS room_free,
+           (SELECT count(*)::int FROM public.planned_places p
+             JOIN public.planned_places o USING (student_uuid, school_year)
+             WHERE p.planned_id = $2::bigint AND o.planned_id <> p.planned_id
+               AND o.slot = $6::smallint) AS clashes
        ), course AS (
          -- Transcripts match classes by name, so keep the usual spelling.
          SELECT coalesce((SELECT k.course_name FROM public.courses k
@@ -194,7 +198,7 @@ export async function savePlannedClass(
            AS name FROM school s
        ), ok AS (
          SELECT 1 FROM checked WHERE exists AND is_fresh AND teacher_ok
-           AND teacher_free AND room_free
+           AND teacher_free AND room_free AND clashes = 0
        ), added AS (
          INSERT INTO public.planned_classes (district_id, school_year,
            school_id, teacher_id, course_name, period, grades, room,
@@ -300,6 +304,7 @@ export async function planStudents(
       loadDistrictSchools(district_id),
       loadNextStudents(schoolId),
     ]);
+    const gradesOf = gradesBySchool(schools);
     const wanted = new Set(students);
     const chosen = enrolled.filter(({ id }) => wanted.has(id));
     if (chosen.length !== wanted.size) {
@@ -310,7 +315,6 @@ export async function planStudents(
     if (choice === "school") {
       const target = schools.find(({ school_id }) => school_id === toSchool);
       if (!target || toSchool === schoolId) return failed("Choose a school.");
-      const gradesOf = gradesBySchool(schools);
       const wrong = chosen.find(
         ({ grade }) =>
           planStep(
@@ -340,6 +344,28 @@ export async function planStudents(
            choice = excluded.choice, school_id = excluded.school_id,
            planned_by = excluded.planned_by, planned_at = now()`,
         [district_id, [...wanted], choice, toSchool, user.username],
+      );
+    }
+    // Classes they already had don't fit another grade or school.
+    const moved = chosen.filter((student) => {
+      const before = planStep(student, gradesOf);
+      const after = planStep(
+        {
+          ...student,
+          choice: choice === "usual" ? null : choice,
+          to_school: toSchool,
+        },
+        gradesOf,
+      );
+      return (
+        before.school_id !== after.school_id || before.grade !== after.grade
+      );
+    });
+    if (moved.length > 0) {
+      await query(
+        `DELETE FROM public.planned_places
+         WHERE student_uuid = ANY ($1::uuid[]) AND school_year = ${NEXT_YEAR}`,
+        [moved.map(({ id }) => id)],
       );
     }
     const count = `${chosen.length} ${chosen.length === 1 ? "student" : "students"}`;

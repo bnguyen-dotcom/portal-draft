@@ -54,6 +54,7 @@ export async function save<State extends SaveState>(
     };
     // Someone else took the same teacher or room at the same moment.
     if (code === "23505") {
+      if (constraint?.startsWith("planned_places")) return failed(CHANGED);
       return failed(
         constraint?.endsWith("classes_room_idx") ? ROOM_TAKEN : TEACHER_TAKEN,
       );

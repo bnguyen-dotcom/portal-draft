@@ -3,6 +3,7 @@ import { query } from "../../../lib/db";
 import { today } from "../../../lib/school-calendar";
 import type { User } from "../../../lib/session";
 import { gradesBetween } from "../../schools/bell-rows";
+import { checkSchool, type NextYearStudent } from "./check";
 import { enrolledNow, THIS_YEAR } from "../data";
 import { type Planned, planStep } from "./move-up";
 
@@ -16,6 +17,10 @@ export type DistrictPlan = {
   school_year: string;
   started_by: string | null;
   started_at: Date | null;
+  first_day: string | null;
+  last_day: string | null;
+  published_at: Date | null;
+  published_by: string | null;
 };
 
 /** The districts of the schools this person sees, with next year's draft. */
@@ -23,7 +28,7 @@ export async function loadPlans(user: User) {
   const params: unknown[] = [];
   const { rows } = await query<DistrictPlan>(
     `SELECT d.district_id, d.district_name, y.school_year, p.started_by,
-       p.started_at
+       p.started_at, p.first_day, p.last_day, p.published_at, p.published_by
      FROM public.districts d
      CROSS JOIN (SELECT ${NEXT_YEAR} AS school_year) y
      LEFT JOIN public.year_plans p USING (district_id, school_year)
@@ -157,31 +162,118 @@ export type PlannedClass = {
   version: number;
 };
 
-export async function loadPlannedClasses(schoolId: string) {
-  const { rows } = await query<PlannedClass>(
-    `SELECT c.planned_id::text, c.teacher_id,
+/** Next year's classes at a school, or at every school in a district. */
+export async function loadPlannedClasses(
+  id: string,
+  column: "school_id" | "district_id" = "school_id",
+) {
+  const { rows } = await query<PlannedClass & { school_id: string }>(
+    `SELECT c.planned_id::text, c.school_id, c.teacher_id,
        t.last_name || ', ' || t.first_name AS teacher,
        coalesce(NOT t.is_active, false) AS is_gone,
        c.course_name, c.period, c.grades, c.room, c.seat_limit, c.version
      FROM public.planned_classes c
      LEFT JOIN public.teachers t USING (teacher_id)
-     WHERE c.school_id = $1 AND c.school_year = ${NEXT_YEAR}
+     WHERE c.${column} = $1 AND c.school_year = ${NEXT_YEAR}
      ORDER BY c.period, c.course_name, teacher, c.planned_id`,
-    [schoolId],
+    [id],
   );
   return rows;
 }
 
-export type PlannedCount = { school_id: string; classes: number; open: number };
+export type DistrictStudent = NextStudent & {
+  /** Next year's classes they have, at any school. */
+  places: string[];
+};
 
-/** How many classes each school has planned, and how many need a teacher. */
-export async function loadClassCounts(districtId: string) {
-  const { rows } = await query<PlannedCount>(
-    `SELECT school_id, count(*)::int AS classes,
-       (count(*) FILTER (WHERE teacher_id IS NULL))::int AS open
-     FROM public.planned_classes
-     WHERE district_id = $1 AND school_year = ${NEXT_YEAR} GROUP BY 1`,
+/** Every student in a district now, with next year's choice and classes. */
+export async function loadDistrictStudents(districtId: string) {
+  const { rows } = await query<DistrictStudent>(
+    `SELECT s.id, s.last_name || ', ' || s.first_name AS name, s.student_id,
+       e.school_id, e.grade_level AS grade, p.choice, p.school_id AS to_school,
+       ARRAY(SELECT x.planned_id::text FROM public.planned_places x
+         WHERE x.student_uuid = s.id AND x.school_year = ${NEXT_YEAR}
+         ORDER BY x.slot) AS places
+     FROM ${everyone} e
+     JOIN public.students s ON s.id = e.student_uuid
+     ${choices}
+     WHERE s.district_id = $1
+     ORDER BY s.last_name, s.first_name, s.id`,
+    [districtId, today()],
+  );
+  return rows;
+}
+
+/** Sorts students by the school they go to next year. */
+export function groupNextYear(
+  students: DistrictStudent[],
+  gradesOf: ReadonlyMap<string, string[]>,
+  classes: { planned_id: string; school_id: string }[],
+) {
+  const schoolOf = new Map(
+    classes.map(({ planned_id, school_id }) => [planned_id, school_id]),
+  );
+  const groups = new Map<string, NextYearStudent[]>();
+  for (const { id, name, student_id, places, ...student } of students) {
+    const next = planStep(student, gradesOf);
+    if (!next.school_id || !next.grade) continue;
+    const group = groups.get(next.school_id) ?? [];
+    groups.set(next.school_id, group);
+    group.push({
+      id,
+      name,
+      student_id,
+      grade: next.grade,
+      repeats: next.step === "repeat",
+      // A place at another school is from before their plans changed.
+      places: places.filter((item) => schoolOf.get(item) === next.school_id),
+    });
+  }
+  return groups;
+}
+
+/** Loads a district's whole plan, and checks each school's part of it. */
+export async function loadChecks(districtId: string) {
+  const [schools, students, classes] = await Promise.all([
+    loadDistrictSchools(districtId),
+    loadDistrictStudents(districtId),
+    loadPlannedClasses(districtId, "district_id"),
+  ]);
+  const gradesOf = gradesBySchool(schools);
+  const groups = groupNextYear(students, gradesOf, classes);
+  return {
+    students,
+    groups,
+    gradesOf,
+    schools: schools.map((school) => {
+      const own = classes.filter((item) => item.school_id === school.school_id);
+      const next = groups.get(school.school_id) ?? [];
+      return {
+        ...school,
+        classes: own,
+        students: next,
+        check: checkSchool(own, next),
+        needs: students.filter(
+          (student) =>
+            student.school_id === school.school_id &&
+            planStep(student, gradesOf).step === "needs",
+        ).length,
+      };
+    }),
+  };
+}
+
+export type ThisYear = { days: string[]; closes_on: string | null };
+
+/** This year's school days, and when its last grades close. */
+export async function loadThisYear(districtId: string): Promise<ThisYear> {
+  const { rows } = await query<ThisYear>(
+    `SELECT ARRAY(SELECT day::text FROM public.school_days
+         WHERE district_id = $1 AND school_year = ${THIS_YEAR} ORDER BY day)
+         AS days,
+       (SELECT max(closes_on)::text FROM public.grading_periods
+         WHERE district_id = $1 AND school_year = ${THIS_YEAR}) AS closes_on`,
     [districtId],
   );
-  return new Map(rows.map((row) => [row.school_id, row]));
+  return rows[0];
 }

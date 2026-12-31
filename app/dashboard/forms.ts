@@ -80,7 +80,7 @@ export const forms: Record<string, TableForm> = {
         name: "status",
         label: "Status",
         type: "select",
-        options: ["Active", "Withdrawn", "Transferred"],
+        options: ["Active", "Withdrawn", "Transferred", "Graduated"],
         required: true,
       },
     ],

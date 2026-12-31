@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { hasPeriods, PERIODS } from "../../../lib/attendance-kinds";
 import { query } from "../../../lib/db";
+import { today } from "../../../lib/school-calendar";
 import { requireUser } from "../../../lib/session";
 import { NoAccess, setupMessage } from "../../allowed";
 import { boxClass, linkClass, mutedClass } from "../../grades/styles";
@@ -14,16 +15,20 @@ import { loadSchools, type School } from "../data";
 import { RemoveButton } from "../manage-forms";
 import { countStudents, failed, formatRoom, LoadError } from "../parts";
 import SchoolPicker, { chooseSchool } from "../school-picker";
+import { countBlocks, countWarnings } from "./check";
+import CheckView from "./check-view";
 import { planStep, steps } from "./move-up";
+import PlaceView from "./place-view";
 import {
   type DistrictPlan,
   type DistrictSchool,
   gradesBySchool,
-  loadClassCounts,
+  loadChecks,
   loadDistrictSchools,
   loadNextStudents,
   loadPlannedClasses,
   loadPlans,
+  loadThisYear,
   loadTotals,
   type PlannedClass,
   type SchoolTotals,
@@ -35,6 +40,7 @@ import {
   startPlan,
 } from "./plan-actions";
 import { PlannedForm, StartButton } from "./plan-forms";
+import Publish from "./publish";
 import StudentList from "./student-list";
 
 export const metadata: Metadata = {
@@ -42,7 +48,8 @@ export const metadata: Metadata = {
 };
 
 const PATH = "/dashboard/schedules/next-year";
-const pageHref = (school?: string, view?: "students") =>
+type View = "students" | "places" | "check";
+const pageHref = (school?: string, view?: View) =>
   `${PATH}${school ? `?${new URLSearchParams({ school, ...(view && { view }) })}` : ""}`;
 const warnClass = "font-medium text-amber-700 dark:text-amber-400";
 
@@ -110,9 +117,10 @@ function NotStarted({
 const overviewColumns: Column[] = [
   { key: "school", label: "School" },
   { key: "classes", label: "Classes", type: "number" },
-  { key: "open", label: "Without a teacher", type: "number" },
   { key: "students", label: "Students next year", type: "number" },
   { key: "needs", label: "Still need a school", type: "number" },
+  { key: "blocks", label: "Still need classes", type: "number" },
+  { key: "warnings", label: "Worth a look", type: "number" },
 ];
 
 /** Every school this person sees, and how far along its plan is. */
@@ -125,15 +133,21 @@ async function Overview({
   schools: School[];
   canStart: boolean;
 }) {
-  const all = await loadDistrictSchools(plan.district_id).catch(failed);
-  if (!all) return <LoadError />;
   const loaded = await Promise.all([
-    loadTotals(plan.district_id, gradesBySchool(all)),
-    loadClassCounts(plan.district_id),
+    loadChecks(plan.district_id),
+    loadThisYear(plan.district_id),
   ]).catch(failed);
   if (!loaded) return <LoadError />;
-  const [totals, classes] = loaded;
-  const ids = new Set(all.map(({ school_id }) => school_id));
+  const [{ schools: checks }, thisYear] = loaded;
+  const sum = (count: (school: (typeof checks)[number]) => number) =>
+    checks.reduce((total, school) => total + count(school), 0);
+  const seen = new Set(schools.map(({ school_id }) => school_id));
+  const numberLink = (count: number, school: string, view: View) =>
+    count > 0 ? (
+      <Link key={view} href={pageHref(school, view)} className={linkClass}>
+        {count}
+      </Link>
+    ) : undefined;
   return (
     <section className="mb-8">
       <h2 className="text-xl font-semibold">{plan.school_year}</h2>
@@ -143,48 +157,49 @@ async function Overview({
       </p>
       <DataTable
         columns={overviewColumns}
-        rows={schools
-          .filter(({ school_id }) => ids.has(school_id))
-          .map(({ school_id, school_name }) => {
-            const { grades, needs = 0 } = totals.get(school_id) ?? {};
-            const students = [...(grades?.values() ?? [])].reduce(
-              (sum, { all }) => sum + all,
-              0,
-            );
-            const count = classes.get(school_id);
-            return {
-              id: school_id,
-              values: [
-                school_name,
-                count?.classes ?? 0,
-                count?.open ?? 0,
-                students,
-                needs,
-              ],
-              cells: [
-                <Link
-                  key="school"
-                  href={pageHref(school_id)}
-                  className={linkClass}
-                >
-                  {school_name}
-                </Link>,
-                undefined,
-                undefined,
-                undefined,
-                needs > 0 ? (
+        rows={checks
+          .filter(({ school_id }) => seen.has(school_id))
+          .map(
+            ({ school_id, school_name, classes, students, check, needs }) => {
+              const blocks = countBlocks(check);
+              const warnings = countWarnings(check);
+              return {
+                id: school_id,
+                values: [
+                  school_name,
+                  classes.length,
+                  students.length,
+                  needs,
+                  blocks,
+                  warnings,
+                ],
+                cells: [
                   <Link
-                    key="needs"
-                    href={pageHref(school_id, "students")}
+                    key="school"
+                    href={pageHref(school_id)}
                     className={linkClass}
                   >
-                    {needs}
-                  </Link>
-                ) : undefined,
-              ],
-            };
-          })}
+                    {school_name}
+                  </Link>,
+                  undefined,
+                  undefined,
+                  numberLink(needs, school_id, "students"),
+                  numberLink(blocks, school_id, "places"),
+                  numberLink(warnings, school_id, "check"),
+                ],
+              };
+            },
+          )}
       />
+      {canStart && (
+        <Publish
+          plan={plan}
+          thisYear={thisYear}
+          today={today()}
+          blocks={sum(({ check, needs }) => countBlocks(check) + needs)}
+          warnings={sum(({ check }) => countWarnings(check))}
+        />
+      )}
       {canStart && (
         <p className="mt-4 text-sm">
           To start over, you can delete the draft with every school&apos;s
@@ -541,6 +556,44 @@ async function SchoolStudents({
   );
 }
 
+/** Placing a school's students in classes, or checking the whole plan. */
+async function SchoolPlaces({
+  school,
+  plan,
+  view,
+}: {
+  school: School;
+  plan: DistrictPlan;
+  view: "places" | "check";
+}) {
+  const id = school.school_id;
+  const loaded = await loadChecks(plan.district_id).catch(failed);
+  const own = loaded?.schools.find(({ school_id }) => school_id === id);
+  if (!loaded || !own) return <LoadError />;
+  if (view === "places") {
+    return (
+      <PlaceView
+        schoolId={id}
+        schoolName={school.school_name}
+        classes={own.classes}
+        students={own.students}
+      />
+    );
+  }
+  return (
+    <CheckView
+      check={own.check}
+      needs={loaded.students
+        .filter(
+          (student) =>
+            student.school_id === id &&
+            planStep(student, loaded.gradesOf).step === "needs",
+        )
+        .map(({ name, grade }) => `${name}, grade ${grade} now`)}
+    />
+  );
+}
+
 async function NextYear({
   searchParams,
 }: Pick<PageProps<"/dashboard/schedules/next-year">, "searchParams">) {
@@ -608,15 +661,18 @@ async function NextYear({
     );
   }
   const { plan, all, own } = found;
-  const isStudents = requested.view === "students";
-  const views = [
-    { label: "Classes", href: pageHref(id), isCurrent: !isStudents },
-    {
-      label: "Students",
-      href: pageHref(id, "students"),
-      isCurrent: isStudents,
-    },
+  const labels: { label: string; view?: View }[] = [
+    { label: "Classes" },
+    { label: "Students", view: "students" },
+    { label: "Placement", view: "places" },
+    { label: "Check", view: "check" },
   ];
+  const view = labels.find((item) => item.view === requested.view)?.view;
+  const views = labels.map((item) => ({
+    label: item.label,
+    href: pageHref(id, item.view),
+    isCurrent: item.view === view,
+  }));
   return (
     <>
       {schools.length > 1 && (
@@ -629,10 +685,12 @@ async function NextYear({
       {picker}
       <h2 className="text-xl font-semibold">{school.school_name}</h2>
       <p className={`mt-1 mb-4 ${mutedClass}`}>
-        Draft for {plan.school_year}. Only staff who plan schedules can see it,
-        and this year doesn&apos;t change.
+        {plan.published_at
+          ? `${plan.school_year} is published: teachers and families see changes right away.`
+          : `Draft for ${plan.school_year}. Only staff who plan schedules can see it.`}{" "}
+        This year doesn&apos;t change.
       </p>
-      <nav aria-label="Plan" className="mb-6 flex gap-2">
+      <nav aria-label="Plan" className="mb-6 flex flex-wrap gap-2">
         {views.map(({ label, href, isCurrent }) => (
           <Link
             key={label}
@@ -648,8 +706,10 @@ async function NextYear({
           </Link>
         ))}
       </nav>
-      {isStudents ? (
+      {view === "students" ? (
         <SchoolStudents school={school} all={all} />
+      ) : view ? (
+        <SchoolPlaces school={school} plan={plan} view={view} />
       ) : (
         <SchoolClasses school={school} own={own} all={all} plan={plan} />
       )}

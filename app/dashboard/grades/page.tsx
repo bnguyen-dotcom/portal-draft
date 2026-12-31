@@ -7,6 +7,7 @@ import { query } from "../../lib/db";
 import { isFamily } from "../../lib/permissions";
 import { can, requireUser, type User } from "../../lib/session";
 import { NoAccess, setupMessage } from "../allowed";
+import { TeacherNextYear } from "../schedules/next-year/published";
 import DataList from "../lists/data-list";
 import type { Column } from "../lists/table-state";
 import { type ClassRow, loadClasses } from "./data";
@@ -107,7 +108,10 @@ async function Classes({
   if (user.scope.type === "classes") {
     const classes = await loadClasses(user, null).catch(failed);
     return classes ? (
-      <ClassList classes={classes} showTeacher={false} />
+      <>
+        <ClassList classes={classes} showTeacher={false} />
+        <TeacherNextYear user={user} />
+      </>
     ) : (
       <LoadError />
     );

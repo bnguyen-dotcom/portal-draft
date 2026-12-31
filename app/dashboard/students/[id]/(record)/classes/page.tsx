@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import StudentAssignments from "../../student-assignments";
 import { StudentSchedule } from "../../student-classes";
 import StudentTab from "../../student-tab";
+import { StudentNextYear } from "../../../../schedules/next-year/published";
 
 export const metadata: Metadata = {
   title: "Student classes | Portal",
@@ -16,6 +17,7 @@ export default function ClassesPage({
       tab="classes"
       render={(id, user) => (
         <StudentSchedule studentId={id} user={user}>
+          <StudentNextYear studentId={id} />
           <StudentAssignments studentId={id} />
         </StudentSchedule>
       )}
