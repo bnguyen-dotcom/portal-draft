@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CalendarEvent } from "./days";
 
 export const icons = {
@@ -17,20 +18,46 @@ export const eventColors: Record<CalendarEvent["kind"], string> = {
   event: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
 };
 
+export const doneColor =
+  "bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400";
+export const isDone = ({ state }: CalendarEvent) => state === "done";
+
 export default function EventLabel({
   event,
   dates,
+  isPlain = false,
 }: {
   event: CalendarEvent;
   dates?: string;
+  /** Leaves out the link, for inside a button. */
+  isPlain?: boolean;
 }) {
-  return (
-    <span
-      className={`inline-block rounded-md px-2 py-0.5 text-sm font-medium ${eventColors[event.kind]}`}
-    >
-      <span aria-hidden="true">{icons[event.kind]}</span>{" "}
+  const { kind, label, href, state } = event;
+  const className = `inline-block rounded-md px-2 py-0.5 text-sm font-medium ${
+    isDone(event) ? doneColor : eventColors[kind]
+  }`;
+  const content = (
+    <>
+      <span aria-hidden="true">{isDone(event) ? "✓" : icons[kind]}</span>{" "}
       {dates && `${dates}: `}
-      {event.label}
-    </span>
+      {label}
+      {isDone(event) && " · Done"}
+      {state === "late" && (
+        <span className="font-bold text-red-700 dark:text-red-300">
+          {" "}
+          · Past due
+        </span>
+      )}
+    </>
+  );
+  return href && !isPlain ? (
+    <Link
+      href={href}
+      className={`${className} hover:underline focus-visible:outline-2 focus-visible:outline-blue-600`}
+    >
+      {content}
+    </Link>
+  ) : (
+    <span className={className}>{content}</span>
   );
 }

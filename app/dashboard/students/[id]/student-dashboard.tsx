@@ -2,6 +2,7 @@ import Link from "next/link";
 import { query } from "../../../lib/db";
 import { today } from "../../../lib/school-calendar";
 import type { HandIn } from "../../assignments/rules";
+import ShowDay from "../../calendar/show-day";
 import { earlierFall } from "../../grades/data";
 import {
   calculateGrade,
@@ -111,10 +112,12 @@ function TodoList({
   items,
   day,
   studentId,
+  hasCalendar,
 }: {
   items: Work[];
   day: string;
   studentId: string;
+  hasCalendar: boolean;
 }) {
   return (
     <DataList
@@ -169,6 +172,11 @@ function TodoList({
               ) : (
                 `Due ${formatDay(item.due_on)}`
               )}
+              {hasCalendar && (
+                <span className="block">
+                  <ShowDay day={item.due_on} title={item.title} />
+                </span>
+              )}
             </span>
           </>
         ),
@@ -183,8 +191,11 @@ function TodoList({
  */
 export default async function StudentDashboard({
   studentId,
+  hasCalendar = false,
 }: {
   studentId: string;
+  /** Whether there's a calendar on the page to point to. */
+  hasCalendar?: boolean;
 }) {
   const data = await loadDashboard(studentId).catch((error: Error) => {
     console.error("Loading a student dashboard failed:", error.message);
@@ -243,7 +254,12 @@ export default async function StudentDashboard({
         {todo.length === 0 ? (
           <p>Nothing to do right now.</p>
         ) : (
-          <TodoList items={todo} day={day} studentId={studentId} />
+          <TodoList
+            items={todo}
+            day={day}
+            studentId={studentId}
+            hasCalendar={hasCalendar}
+          />
         )}
       </Card>
 

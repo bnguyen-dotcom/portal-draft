@@ -8,6 +8,7 @@ import {
   checkPhotoExists,
   createPhotoUpload,
   deletePhotoFile,
+  studentFolder,
 } from "../../../lib/photos";
 import { can, requireUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
@@ -34,7 +35,10 @@ export async function startPhotoUpload(studentId: string) {
     if (!(await getEditor(studentId))) return null;
 
     const photoId = randomUUID();
-    const { url, fields } = await createPhotoUpload(studentId, photoId);
+    const { url, fields } = await createPhotoUpload(
+      studentFolder(studentId),
+      photoId,
+    );
     return { photoId, url, fields };
   } catch (error) {
     console.error("Starting a photo upload failed:", (error as Error).name);
@@ -49,7 +53,7 @@ export async function finishPhotoUpload(studentId: string, photoId: string) {
   try {
     const user = await getEditor(studentId);
     if (!user) return false;
-    await checkPhotoExists(studentId, photoId);
+    await checkPhotoExists(studentFolder(studentId), photoId);
     const oldPhotoId = await getPhotoId(studentId);
     await query(
       `INSERT INTO public.student_photos
@@ -61,8 +65,9 @@ export async function finishPhotoUpload(studentId: string, photoId: string) {
     );
     if (oldPhotoId && oldPhotoId !== photoId) {
       // The new photo is already saved, so a leftover file isn't a failure.
-      await deletePhotoFile(studentId, oldPhotoId).catch((error: Error) =>
-        console.error("Deleting an old photo failed:", error.name),
+      await deletePhotoFile(studentFolder(studentId), oldPhotoId).catch(
+        (error: Error) =>
+          console.error("Deleting an old photo failed:", error.name),
       );
     }
     await logAccess(user, "Changed photo", { studentId });
@@ -81,7 +86,7 @@ export async function removePhoto(studentId: string) {
     if (!user) return false;
     const photoId = await getPhotoId(studentId);
     if (photoId) {
-      await deletePhotoFile(studentId, photoId);
+      await deletePhotoFile(studentFolder(studentId), photoId);
       await query(
         `DELETE FROM public.student_photos
          WHERE student_uuid = $1 AND photo_id = $2`,

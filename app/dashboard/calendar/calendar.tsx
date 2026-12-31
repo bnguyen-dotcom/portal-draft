@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
 import { rowName, rowTime } from "../schools/bell-rows";
 import Announcements from "./announcements";
@@ -23,7 +23,13 @@ import {
   type Meeting,
   toMinutes,
 } from "./timetable";
-import EventLabel, { eventColors, icons } from "./event-label";
+import EventLabel, {
+  doneColor,
+  eventColors,
+  icons,
+  isDone,
+} from "./event-label";
+import { SHOW_DAY } from "./show-day";
 
 const views = { day: "Day", week: "Week", month: "Month" } as const;
 type View = keyof typeof views;
@@ -172,6 +178,18 @@ export default function Calendar({ data }: { data: CalendarData }) {
   const [day, setDay] = useState(today);
   const showNames = new Set(classes.map((item) => item.student)).size > 1;
 
+  // The To do list can point to the day something is due.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const showDay = (event: Event) => {
+      setDay((event as CustomEvent<string>).detail);
+      setView("month");
+      top.current?.scrollIntoView({ block: "center" });
+    };
+    window.addEventListener(SHOW_DAY, showDay);
+    return () => window.removeEventListener(SHOW_DAY, showDay);
+  }, []);
+
   const move = (step: 1 | -1) =>
     setDay(
       view === "month"
@@ -255,7 +273,10 @@ export default function Calendar({ data }: { data: CalendarData }) {
   const arrowClass = `${secondaryClass} w-10 px-0`;
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div
+        ref={top}
+        className="mb-4 flex flex-wrap items-center justify-between gap-3"
+      >
         <div className="flex flex-wrap items-center gap-2">
           <h2
             className={
@@ -379,7 +400,7 @@ export default function Calendar({ data }: { data: CalendarData }) {
                   </span>
                   <span className="flex min-w-40 flex-1 flex-wrap items-center gap-2 text-sm">
                     {dayEvents.map((event, index) => (
-                      <EventLabel key={index} event={event} />
+                      <EventLabel key={index} event={event} isPlain />
                     ))}
                     {(info || dayEvents.length === 0) && (
                       <span className="text-zinc-600 dark:text-zinc-400">
@@ -408,14 +429,23 @@ export default function Calendar({ data }: { data: CalendarData }) {
                 </span>
               ))}
               {cells.map((date) => {
-                const [event] = calendar.events(date);
+                const dayEvents = calendar.events(date);
+                // Work still to do matters more than work that's done.
+                const event =
+                  dayEvents.find((item) => !isDone(item)) ?? dayEvents[0];
+                const hasWork = dayEvents.some(
+                  (item) => item.kind === "due" && !isDone(item),
+                );
                 const isOutside = date < monthStart || date > monthEnd;
-                const labels = calendar
-                  .events(date)
-                  .map(({ label }) => label)
+                const labels = dayEvents
+                  .map((item) =>
+                    isDone(item) ? `${item.label} (done)` : item.label,
+                  )
                   .join(", ");
                 const color = event
-                  ? eventColors[event.kind]
+                  ? isDone(event)
+                    ? doneColor
+                    : eventColors[event.kind]
                   : "hover:bg-zinc-100 dark:hover:bg-zinc-900";
                 return (
                   <button
@@ -438,7 +468,8 @@ export default function Calendar({ data }: { data: CalendarData }) {
                         aria-hidden="true"
                         className="absolute right-0.5 bottom-0 text-[0.5rem] leading-3"
                       >
-                        {icons[event.kind]}
+                        {isDone(event) ? "✓" : icons[event.kind]}
+                        {hasWork && event.kind !== "due" && icons.due}
                       </span>
                     )}
                   </button>
@@ -492,6 +523,9 @@ function MonthEvents({
     </ul>
   );
   const due = runs.filter(({ kind }) => kind === "due");
+  // Teachers' own assignments don't have a state.
+  const todo = due.filter(({ state }) => state === "todo" || state === "late");
+  const rest = due.filter((run) => !todo.includes(run));
   const others = runs.filter(({ kind }) => kind !== "due");
   return (
     <>
@@ -501,12 +535,20 @@ function MonthEvents({
           {list(others)}
         </section>
       )}
-      {due.length > 0 && (
+      {todo.length > 0 && (
+        <section className="mt-5">
+          <h3 className="mb-2 font-semibold">
+            To do in {month} ({todo.length})
+          </h3>
+          {list(todo)}
+        </section>
+      )}
+      {rest.length > 0 && (
         <details className="mt-5">
           <summary className="cursor-pointer rounded font-semibold focus-visible:outline-2 focus-visible:outline-blue-600">
-            Due in {month} ({due.length})
+            {rest.some(isDone) ? "Done" : "Due"} in {month} ({rest.length})
           </summary>
-          <div className="mt-2">{list(due)}</div>
+          <div className="mt-2">{list(rest)}</div>
         </details>
       )}
     </>

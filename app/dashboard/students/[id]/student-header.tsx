@@ -6,7 +6,12 @@ import { getPhotoUrls } from "../../../lib/photos";
 import { can, getUser, type User } from "../../../lib/session";
 import { loadChildren } from "../../family";
 import StudentPhoto from "../../student-photo";
-import PhotoControls from "./photo-controls";
+import PhotoControls from "../../photo-controls";
+import {
+  finishPhotoUpload,
+  removePhoto,
+  startPhotoUpload,
+} from "./photo-actions";
 import StudentNav from "./student-nav";
 import { tabsFor } from "./student-tabs";
 
@@ -78,7 +83,9 @@ export default async function StudentHeader({
             </p>
             {canEdit && (
               <PhotoControls
-                studentId={id}
+                start={startPhotoUpload.bind(null, id)}
+                finish={finishPhotoUpload.bind(null, id)}
+                remove={removePhoto.bind(null, id)}
                 hasPhoto={data.photoUrl !== undefined}
               />
             )}

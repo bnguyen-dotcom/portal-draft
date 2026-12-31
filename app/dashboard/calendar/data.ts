@@ -11,6 +11,7 @@ import {
   formatClock,
   type SchoolEvent,
   type SchoolYear,
+  type WorkState,
 } from "./days";
 
 export type ScheduledClass = Bells & {
@@ -30,8 +31,13 @@ export type ScheduledClass = Bells & {
   student: string;
 };
 
-/** An assignment. `done` means it's been graded or excused. */
-export type Work = { day: string; label: string; done: boolean };
+/** An assignment. Only a student's own have a page and a state. */
+export type Work = {
+  day: string;
+  label: string;
+  href?: string;
+  state?: WorkState;
+};
 
 export type CalendarData = {
   today: string;
@@ -115,12 +121,15 @@ async function loadWork(user: User, studentId?: string): Promise<Work[]> {
     course_name: string;
     /** The child's name, or the periods it's for. */
     who: string | null;
-    done: boolean;
+    /** For a student's own work. */
+    student_id?: string;
+    assignment_id?: string;
+    state?: WorkState;
   };
   if (user.scope.type === "classes") {
     params.push(user.scope.teacherIds);
     const { rows } = await query<Row>(
-      `SELECT a.due_on::text AS day, a.title, c.course_name, false AS done,
+      `SELECT a.due_on::text AS day, a.title, c.course_name,
          'Period ' || string_agg(c.period::text, ', ' ORDER BY c.period) AS who
        FROM public.assignments a JOIN public.classes c USING (class_id)
        WHERE c.teacher_id = ANY ($1::uuid[])
@@ -134,7 +143,7 @@ async function loadWork(user: User, studentId?: string): Promise<Work[]> {
   params.push(studentId ?? null);
   const { rows } = await query<Row>(
     `WITH work AS (
-       SELECT a.due_on, a.title, a.assignment_id, c.course_name, c.period,
+       SELECT r.status, a.hand_in, a.due_on, a.title, a.assignment_id, c.course_name, c.period,
          s.id AS student_id, coalesce(s.preferred_name, s.first_name) AS name,
          (r.assignment_id IS NOT NULL AND r.status IS DISTINCT FROM 'missing')
            OR EXISTS (SELECT 1 FROM public.assignment_submissions b
@@ -150,7 +159,14 @@ async function loadWork(user: User, studentId?: string): Promise<Work[]> {
          AND ${visibleStudents(user, "s.id", params)}
          AND c.school_year = (SELECT max(school_year) FROM public.classes)
      )
-     SELECT due_on::text AS day, title, course_name, done,
+     SELECT due_on::text AS day, title, course_name, student_id,
+       assignment_id,
+       CASE WHEN done THEN 'done'
+         WHEN status = 'missing' THEN 'late'
+         -- Nothing gets handed in for these, so they can't be late.
+         WHEN due_on < $${params.push(today())}::date AND hand_in <> 'none'
+           THEN 'late'
+         ELSE 'todo' END AS state,
        CASE WHEN (SELECT count(DISTINCT student_id) FROM work) > 1
          THEN name END AS who
      FROM work ORDER BY due_on, name, period, assignment_id`,
@@ -158,11 +174,15 @@ async function loadWork(user: User, studentId?: string): Promise<Work[]> {
   );
   return rows.map(describeWork);
 
-  function describeWork({ day, title, course_name, who, done }: Row) {
+  function describeWork(row: Row): Work {
+    const { day, title, course_name, who, state } = row;
     return {
       day,
-      done,
       label: `${course_name}: ${title}${who ? ` · ${who}` : ""}`,
+      ...(state && {
+        state,
+        href: `/dashboard/students/${row.student_id}/classes/${row.assignment_id}`,
+      }),
     };
   }
 }

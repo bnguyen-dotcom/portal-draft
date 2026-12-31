@@ -1,33 +1,36 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
-import {
-  finishPhotoUpload,
-  removePhoto,
-  startPhotoUpload,
-} from "./photo-actions";
-import { postToStorage } from "./post-to-storage";
-import { resizePhoto } from "./resize-photo";
+import { postToStorage } from "./students/[id]/post-to-storage";
+import { resizePhoto } from "./students/[id]/resize-photo";
+
+/** The server's part, which decides whose photo it is. */
+type Actions = {
+  start: () => Promise<{
+    photoId: string;
+    url: string;
+    fields: Record<string, string>;
+  } | null>;
+  finish: (photoId: string) => Promise<boolean>;
+  remove: () => Promise<boolean>;
+};
 
 const OPEN_ERROR = "That picture couldn't be opened. Try a JPEG or PNG.";
 const SAVE_ERROR = "The photo couldn't be saved. Please try again.";
 
-async function savePhoto(studentId: string, file: File) {
+async function savePhoto({ start, finish }: Actions, file: File) {
   const photo = await resizePhoto(file).catch(() => null);
   if (!photo) return OPEN_ERROR;
 
-  const upload = await startPhotoUpload(studentId);
+  const upload = await start();
   if (!upload || !(await postToStorage(upload, photo))) return SAVE_ERROR;
-  return (await finishPhotoUpload(studentId, upload.photoId)) ? "" : SAVE_ERROR;
+  return (await finish(upload.photoId)) ? "" : SAVE_ERROR;
 }
 
 export default function PhotoControls({
-  studentId,
   hasPhoto,
-}: {
-  studentId: string;
-  hasPhoto: boolean;
-}) {
+  ...actions
+}: Actions & { hasPhoto: boolean }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const busy = status !== "";
@@ -38,7 +41,7 @@ export default function PhotoControls({
     if (!file) return;
     setError("");
     setStatus("Saving photo…");
-    setError(await savePhoto(studentId, file).catch(() => SAVE_ERROR));
+    setError(await savePhoto(actions, file).catch(() => SAVE_ERROR));
     setStatus("");
     input.value = ""; // Lets the same picture be chosen again.
   }
@@ -47,7 +50,7 @@ export default function PhotoControls({
     if (!window.confirm("Remove this photo?")) return;
     setError("");
     setStatus("Removing photo…");
-    const removed = await removePhoto(studentId).catch(() => false);
+    const removed = await actions.remove().catch(() => false);
     setError(removed ? "" : "The photo couldn't be removed. Please try again.");
     setStatus("");
   }

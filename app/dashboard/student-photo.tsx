@@ -8,9 +8,13 @@ export default function StudentPhoto({
   url: string | undefined;
   firstName: string;
   lastName: string;
-  size: "small" | "large";
+  size: "small" | "medium" | "large";
 }) {
-  const sizeClass = size === "small" ? "size-9 text-xs" : "size-24 text-2xl";
+  const sizeClass = {
+    small: "size-9 text-xs",
+    medium: "size-14 text-lg",
+    large: "size-24 text-2xl",
+  }[size];
   if (url) {
     return (
       // The links are private and expire, so next/image can't optimize them.
@@ -18,7 +22,7 @@ export default function StudentPhoto({
       <img
         src={url}
         // In the list, the name is right beside the photo.
-        alt={size === "small" ? "" : `Photo of ${firstName} ${lastName}`}
+        alt={size !== "large" ? "" : `Photo of ${firstName} ${lastName}`}
         className={`${sizeClass} shrink-0 rounded-full bg-zinc-200 object-cover dark:bg-zinc-800`}
       />
     );

@@ -29,7 +29,10 @@ export default function OverviewPage({
               </Card>
             }
           >
-            <StudentDashboard studentId={id} />
+            <StudentDashboard
+              studentId={id}
+              hasCalendar={isFamily(user.group)}
+            />
           </Suspense>
           <Suspense
             fallback={

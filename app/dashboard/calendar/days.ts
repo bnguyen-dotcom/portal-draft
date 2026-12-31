@@ -74,7 +74,13 @@ export function holidaysIn(year: number) {
 export type CalendarEvent = {
   kind: "holiday" | "closed" | "birthday" | "school" | "event" | "due";
   label: string;
+  /** For work a student was given: its page, and how it's going. */
+  href?: string;
+  state?: WorkState;
 };
+
+/** Done means it's handed in, graded or excused. */
+export type WorkState = "todo" | "late" | "done";
 
 export type SchoolDay = { schoolYear: string; /** From 0. */ index: number };
 
@@ -113,11 +119,11 @@ export function createCalendar({
   names?: Record<string, string>;
   schoolEvents?: SchoolEvent[];
   /** Assignments, on the day they're due. */
-  work?: { day: string; label: string }[];
+  work?: { day: string; label: string; href?: string; state?: WorkState }[];
 }) {
   const due = new Map<string, CalendarEvent[]>();
-  for (const { day, label } of work) {
-    due.set(day, [...(due.get(day) ?? []), { kind: "due", label }]);
+  for (const { day, ...item } of work) {
+    due.set(day, [...(due.get(day) ?? []), { kind: "due", ...item }]);
   }
   const schoolDays = new Map<string, SchoolDay>();
   const closed = new Map<string, string>();

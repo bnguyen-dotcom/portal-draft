@@ -90,12 +90,14 @@ export default function Announcements({
   const end = noticeEnd(today, notice);
   const items: Item[] = [
     ...listEvents(calendar, today, end).filter(({ kind }) => kind !== "due"),
-    // Work that's been graded already has nothing left to do.
+    // Work that's handed in or graded has nothing left to do.
     ...work
-      .filter(({ day, done }) => !done && day >= today && day <= end)
-      .map(({ day, label }) => ({
+      .filter(
+        ({ day, state }) => state !== "done" && day >= today && day <= end,
+      )
+      .map(({ day, ...item }) => ({
         kind: "due" as const,
-        label,
+        ...item,
         from: day,
         to: day,
       })),
