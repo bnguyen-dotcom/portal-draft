@@ -14,7 +14,7 @@ export type BellRow = {
   to: string | null;
 };
 
-const allGrades = [
+export const allGrades = [
   "TK",
   "K",
   ...Array.from({ length: 12 }, (_, i) => `${i + 1}`),

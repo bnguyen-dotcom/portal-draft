@@ -1,11 +1,14 @@
 import { Suspense } from "react";
 import { canSeeSchedules } from "../../lib/access";
 import { getUser } from "../../lib/session";
+import { canManageSchedule } from "./access";
 import SectionNav from "./section-nav";
 
 async function Sections() {
   const user = await getUser();
-  return user && canSeeSchedules(user) ? <SectionNav /> : null;
+  return user && canSeeSchedules(user) ? (
+    <SectionNav canPlan={canManageSchedule(user)} />
+  ) : null;
 }
 
 export default function SchedulesLayout({

@@ -151,7 +151,7 @@ export const permissions = {
   },
   manage_schedule: {
     label: "Classes, class times and events",
-    hint: "Add and change classes and teachers, when classes meet, and school events",
+    hint: "Add and change classes and teachers, when classes meet, and school events, and plan next year",
     changes: true,
     needs: ["students", "grades"],
     defaults: ["district", "office"],

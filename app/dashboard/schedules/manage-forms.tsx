@@ -13,15 +13,21 @@ import { inputClass, primaryClass } from "../grades/styles";
 import { SaveMessage } from "../users/access-fields";
 import type { DaysState } from "./manage-actions";
 
-type Save<State extends SaveState = SaveState> = (
+export type Save<State extends SaveState = SaveState> = (
   previous: State,
   formData: FormData,
 ) => Promise<State>;
-type Option = { value: string; label: string };
+export type Option = { value: string; label: string };
 
 const labelClass = "flex min-w-0 flex-col gap-1.5 text-sm font-medium";
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <label className={labelClass}>
       {label}
@@ -30,7 +36,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Suggestions({ id, items }: { id: string; items: string[] }) {
+export function Suggestions({ id, items }: { id: string; items: string[] }) {
   return (
     <datalist id={id}>
       {items.map((item) => (
@@ -41,7 +47,7 @@ function Suggestions({ id, items }: { id: string; items: string[] }) {
 }
 
 /** A form with a button and a message. `clears` empties it once it's saved. */
-function SaveForm({
+export function SaveForm({
   save,
   button,
   clears = false,
