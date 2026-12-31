@@ -65,7 +65,9 @@ async function Person({
         {needsTwoStep(person.group_name) &&
           (person.has_two_step
             ? " · Two-step sign-in is set up"
-            : " · Will set up two-step sign-in next time they sign in")}
+            : person.skips_two_step
+              ? " · Doesn’t need two-step sign-in"
+              : " · Will set up two-step sign-in next time they sign in")}
       </p>
       {id === user.id ? (
         <p>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { can, requireUser, type User } from "../../../lib/session";
+import { GuideProvider, GuideSwitch } from "../guide";
 import { NoAccess } from "../../allowed";
 import { BackLink } from "../../grades/parts";
 import { mutedClass } from "../../grades/styles";
@@ -104,7 +105,14 @@ async function Report({
           {describeOptions(id, options, whoIsIn(user, options, choices))}
         </p>
         <Suspense fallback={<p className="min-h-80">Loading chart…</p>}>
-          <Loaded user={user} id={id} options={options} choices={choices} />
+          <GuideProvider saved={user.guide}>
+            <Loaded user={user} id={id} options={options} choices={choices} />
+            {options.kind === "line" && (
+              <div className="mt-4">
+                <GuideSwitch />
+              </div>
+            )}
+          </GuideProvider>
         </Suspense>
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer rounded font-medium focus-visible:outline-2 focus-visible:outline-blue-600">

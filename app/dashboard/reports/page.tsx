@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser, type User } from "../../lib/session";
 import { NoAccess, setupMessage } from "../allowed";
-import { boxClass, mutedClass } from "../grades/styles";
+import { boxClass, mutedClass, secondaryClass } from "../grades/styles";
 import { CardMenu, Starters } from "./card-menu";
 import { categories, type Category, reportOf, starters } from "./catalog";
 import {
@@ -15,6 +15,7 @@ import {
   settle,
   whoIsIn,
 } from "./data";
+import { GuideProvider, GuideSwitch } from "./guide";
 import { describeOptions, optionsQuery, readOptions } from "./options";
 import ReportView from "./report-view";
 import { loadSaved, type SavedReport, suggested, usualStarter } from "./saved";
@@ -84,7 +85,7 @@ async function Dashboard() {
     (id) => reportOf(id).category,
   );
   return (
-    <>
+    <GuideProvider saved={user.guide}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Reports</h1>
@@ -94,12 +95,23 @@ async function Dashboard() {
               : "These are suggested to start with. Change anything to make it your own."}
           </p>
         </div>
-        <a
-          href="#all-reports"
-          className="flex h-10 items-center rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-        >
-          Add a report
-        </a>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href="/dashboard/reports/export"
+            className={`flex items-center ${secondaryClass}`}
+          >
+            Export to PDF
+          </Link>
+          <a
+            href="#all-reports"
+            className="flex h-10 items-center rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          >
+            Add a report
+          </a>
+        </div>
+      </div>
+      <div className="mt-4">
+        <GuideSwitch />
       </div>
 
       <ul className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -197,7 +209,7 @@ async function Dashboard() {
         </p>
         <Starters />
       </section>
-    </>
+    </GuideProvider>
   );
 }
 

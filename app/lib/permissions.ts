@@ -117,6 +117,13 @@ export const permissions = {
     defaults: ["district", "office"],
     never: ["teacher", ...families],
   },
+  messages: {
+    label: "Messages",
+    hint: "Write to people in the portal. Students and parents only reach their teachers and school office",
+    changes: true,
+    needs: [],
+    defaults: ["district", "office", "teacher", ...families],
+  },
   edit_students: {
     label: "Students",
     hint: "Add and edit students, enrollments, guardians and photos",

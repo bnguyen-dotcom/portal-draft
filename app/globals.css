@@ -241,7 +241,7 @@ body {
       border-left: 1px solid;
       border-color: inherit;
     }
-    /* A family's record tabs go below Home, their only other tab. */
+    /* A family's record tabs go below Home. */
     .family-tabs {
       position: fixed;
       top: calc(4rem + 1px + 0.75rem + 2.75rem);
@@ -250,6 +250,10 @@ body {
       width: calc(var(--side) - 1px);
       margin: 0;
       border: 0;
+    }
+    /* Below Messages as well, if they have it. */
+    &:has(.main-tabs li:nth-child(2)) .family-tabs {
+      top: calc(4rem + 1px + 0.75rem + 2 * 2.75rem);
     }
     &:has(.family-tabs) .main-tabs a {
       border-color: transparent;

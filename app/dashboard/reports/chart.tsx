@@ -1,8 +1,14 @@
 "use client";
 
-import { type KeyboardEvent, useCallback, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useCallback,
+  useState,
+} from "react";
 import type { ChartKind } from "./catalog";
 import { type ReportId, reportOf } from "./catalog";
+import { useGuide } from "./guide";
 import type { Options } from "./options";
 import type { Result } from "./result";
 import { draw, formatValue, type Ink, type Spot } from "./shapes";
@@ -44,6 +50,9 @@ export default function Chart({
 }) {
   const [width, setWidth] = useState(640);
   const [active, setActive] = useState<Spot | null>(null);
+  // Where the mouse is on a line chart, for the line that follows it.
+  const [mouse, setMouse] = useState<number | null>(null);
+  const hasGuide = useGuide();
   const measureWidth = useCallback((element: HTMLDivElement) => {
     const observer = new ResizeObserver(([entry]) =>
       setWidth(Math.max(280, Math.floor(entry.contentRect.width))),
@@ -53,7 +62,7 @@ export default function Chart({
   }, []);
 
   const { title, measure, unit } = reportOf(id);
-  const { shapes, height, at, legend } = draw({
+  const { shapes, height, at, legend, plot } = draw({
     kind: options.kind as ChartKind,
     measure,
     result,
@@ -71,6 +80,29 @@ export default function Chart({
     [result.cats[c].label, result.series.length > 1 && result.series[s].label]
       .filter(Boolean)
       .join(", ");
+
+  function follow(event: PointerEvent<SVGSVGElement>) {
+    if (!plot || !hasGuide) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - box.left) / box.width) * width;
+    setMouse(x >= plot.left && x <= plot.right ? x : null);
+  }
+  // The points closest to the line, one on each of the chart's lines.
+  const line = plot && hasGuide ? mouse : null;
+  let nearest: { c: number; x: number } | null = null;
+  if (line !== null) {
+    for (const c of result.cats.keys()) {
+      const point = result.series
+        .map((_, s) => at.get(`${s},${c}`))
+        .find((item) => item !== undefined);
+      if (
+        point &&
+        (!nearest || Math.abs(point.x - line) < Math.abs(nearest.x - line))
+      ) {
+        nearest = { c, x: point.x };
+      }
+    }
+  }
 
   const place = active && at.get(active.join());
   const cell = active && cellAt(active);
@@ -97,7 +129,11 @@ export default function Chart({
           height={height}
           role={onPick ? "group" : "img"}
           aria-label={`${title}. The table has the same numbers.`}
-          onPointerLeave={() => setActive(null)}
+          onPointerMove={follow}
+          onPointerLeave={() => {
+            setActive(null);
+            setMouse(null);
+          }}
           className="block max-w-full"
         >
           {shapes.map((shape, index) => {
@@ -189,8 +225,73 @@ export default function Chart({
                 );
             }
           })}
+          {plot && line !== null && nearest && (
+            <g className="pointer-events-none" data-guide>
+              <line
+                x1={line}
+                x2={line}
+                y1={plot.top}
+                y2={plot.bottom}
+                stroke="var(--muted)"
+                strokeWidth={1}
+              />
+              {result.series.map(({ key }, s) => {
+                const point = at.get(`${s},${nearest.c}`);
+                return (
+                  point && (
+                    <circle
+                      key={key}
+                      cx={point.x}
+                      cy={point.y}
+                      r={7}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    />
+                  )
+                );
+              })}
+            </g>
+          )}
         </svg>
-        {active && place && cell && (
+        {line !== null && nearest && (
+          <div
+            className="pointer-events-none absolute top-0 z-10 w-max max-w-64 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs shadow-md dark:border-zinc-700 dark:bg-zinc-900"
+            style={
+              line > width / 2
+                ? { right: width - line + 12 }
+                : { left: line + 12 }
+            }
+          >
+            <p className="mb-1 font-medium">{result.cats[nearest.c].label}</p>
+            <ul>
+              {result.series.map(({ key, label }, s) => {
+                const { value, isHidden } = cellAt([s, nearest.c]);
+                return (
+                  <li key={key} className="flex items-center gap-1.5">
+                    {legend[s] && (
+                      <span
+                        aria-hidden="true"
+                        className="size-2.5 shrink-0 rounded-sm"
+                        style={{ background: css(legend[s].ink) }}
+                      />
+                    )}
+                    <span className="font-semibold">
+                      {isHidden ? "Hidden" : formatValue(value, measure)}
+                    </span>
+                    <span className="truncate">
+                      {result.series.length > 1 ? label : unit}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            {active && canPick(active) && (
+              <p className="mt-1 font-medium">Click to see the students</p>
+            )}
+          </div>
+        )}
+        {line === null && active && place && cell && (
           <div
             role="status"
             className="pointer-events-none absolute z-10 w-max max-w-56 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs shadow-md dark:border-zinc-700 dark:bg-zinc-900"

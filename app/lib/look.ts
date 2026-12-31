@@ -110,6 +110,10 @@ export function readClock(saved: unknown): ClockLook {
   return isClockLook(clock) ? clock : "face";
 }
 
+/** Whether a line follows the mouse on line charts in Reports. */
+export const readGuide = (saved: unknown) =>
+  (saved as { guide?: unknown } | null)?.guide !== false;
+
 const STORAGE_KEY = "portal-look";
 
 /** Changes the page's look right away. app/globals.css has the styles. */

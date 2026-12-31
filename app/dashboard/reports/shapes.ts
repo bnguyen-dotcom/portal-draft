@@ -59,6 +59,8 @@ export type Drawing = {
   shapes: Shape[];
   /** Where to show a spot's details. */
   at: Map<string, { x: number; y: number }>;
+  /** Where the lines are, for charts that have them. */
+  plot?: { left: number; right: number; top: number; bottom: number };
   /** The names of the colors, when they aren't written on the chart. */
   legend: { label: string; ink: Ink }[];
 };
@@ -282,6 +284,7 @@ function drawLine(input: Input): Drawing {
     }
   }
   addLegend(drawing, input);
+  drawing.plot = { left, right, top: 8, bottom };
   drawing.height = bottom + 32;
   return drawing;
 }

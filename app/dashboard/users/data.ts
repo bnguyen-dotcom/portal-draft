@@ -14,13 +14,15 @@ export type Person = {
   guardian_ids: string[];
   overrides: Settings;
   has_two_step: boolean;
+  /** An exception for this person, though their group needs it. */
+  skips_two_step: boolean;
   /** When it last changed, to notice if two admins edit at once. */
   version: string;
 };
 
 const columns = `user_id, username, full_name, email, group_name, is_active,
   school_ids, teacher_ids, student_ids, guardian_ids, overrides,
-  mfa_at IS NOT NULL AS has_two_step, updated_at::text AS version`;
+  mfa_at IS NOT NULL AS has_two_step, skips_two_step, updated_at::text AS version`;
 
 export async function loadPeople() {
   const { rows } = await query<Person & { places: string | null }>(

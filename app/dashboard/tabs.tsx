@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { Permission } from "../lib/permissions";
+import UnreadCount from "./messages/unread-count";
 
 type Tab = {
   label: string;
@@ -12,6 +13,7 @@ type Tab = {
   adminOnly?: boolean;
   schedulesOnly?: boolean;
   reportsOnly?: boolean;
+  messagesOnly?: boolean;
 };
 
 const tabs: Tab[] = [
@@ -58,6 +60,12 @@ const tabs: Tab[] = [
     sections: ["/dashboard/reports"],
   },
   {
+    label: "Messages",
+    href: "/dashboard/messages",
+    messagesOnly: true,
+    sections: ["/dashboard/messages"],
+  },
+  {
     label: "Users",
     href: "/dashboard/users",
     adminOnly: true,
@@ -70,11 +78,13 @@ export default function Tabs({
   permissions,
   seesSchedules,
   seesReports,
+  hasMessages,
   isAdmin,
 }: {
   permissions: Permission[];
   seesSchedules: boolean;
   seesReports: boolean;
+  hasMessages: boolean;
   isAdmin: boolean;
 }) {
   const pathname = usePathname();
@@ -82,18 +92,25 @@ export default function Tabs({
     if (tab.adminOnly) return isAdmin;
     if (tab.schedulesOnly) return seesSchedules;
     if (tab.reportsOnly) return seesReports;
+    if (tab.messagesOnly) return hasMessages;
     return !tab.permission || permissions.includes(tab.permission);
   });
+  // Families have Home and maybe Messages, so their students are part of Home.
+  const isFamily = allowed.every(
+    ({ href, messagesOnly }) => href === "/dashboard" || messagesOnly,
+  );
+  const isElsewhere = ["/dashboard/settings", "/dashboard/messages"].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
   return (
     <nav
       aria-label="Main"
       className="main-tabs mx-auto max-w-5xl overflow-x-auto"
     >
       <ul className="flex gap-1">
-        {allowed.map(({ label, href, sections }) => {
+        {allowed.map(({ label, href, sections, messagesOnly }) => {
           const isActive =
-            // Families only have Home, so their students are part of it.
-            (allowed.length === 1 && pathname !== "/dashboard/settings") ||
+            (isFamily && href === "/dashboard" && !isElsewhere) ||
             pathname === href ||
             sections.some(
               (section) =>
@@ -113,6 +130,7 @@ export default function Tabs({
                 }`}
               >
                 {label}
+                {messagesOnly && <UnreadCount />}
               </Link>
             </li>
           );

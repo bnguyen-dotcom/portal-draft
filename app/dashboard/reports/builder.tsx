@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useActionState, useState, useTransition } from "react";
 import { submitTo } from "../../submit-form";
@@ -291,6 +292,12 @@ export default function Builder({
                 Download {format === "pdf" ? "PDF" : "Excel"}
               </a>
             ))}
+            <Link
+              href={`/dashboard/reports/export?choose=${savedId ? `card:${savedId}` : `report:${id}`}`}
+              className={`flex items-center ${secondaryClass}`}
+            >
+              PDF with other reports
+            </Link>
           </div>
         </section>
       </div>

@@ -1,4 +1,10 @@
-import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont } from "pdf-lib";
+import {
+  PDFDocument,
+  StandardFonts,
+  degrees,
+  rgb,
+  type PDFFont,
+} from "pdf-lib";
 import type { Drawing, Ink } from "../dashboard/reports/shapes";
 
 export type Column = {
@@ -16,14 +22,38 @@ const light = rgb(0.93, 0.93, 0.94);
 
 /** Colors for charts on paper: the ones for light pages in reports/chart.tsx. */
 const inks: Record<string, string> = {
-  text: "191919", muted: "666666", grid: "e7e7e7", blank: "f4f4f5",
-  forecast: "a1a1aa", white: "ffffff", black: "191919",
-  s0: "257de0", s1: "f47230", s2: "00b894", s3: "f2a600",
-  s4: "ee7fac", s5: "008a17", s6: "6a4ce2", s7: "ec4647",
-  q0: "cce3fd", q1: "b6d5f8", q2: "9dc8f7", q3: "84b9f3", q4: "6aabf1",
-  q5: "338ced", q6: "2370cd", q7: "1757ac", q8: "0e3d7e",
-  d0: "dc3c3d", d1: "f3aaa8", d2: "84b9f3", d3: "1b64be",
-  dt0: "ffffff", dt1: "191919", dt2: "191919", dt3: "ffffff",
+  text: "191919",
+  muted: "666666",
+  grid: "e7e7e7",
+  blank: "f4f4f5",
+  forecast: "a1a1aa",
+  white: "ffffff",
+  black: "191919",
+  s0: "257de0",
+  s1: "f47230",
+  s2: "00b894",
+  s3: "f2a600",
+  s4: "ee7fac",
+  s5: "008a17",
+  s6: "6a4ce2",
+  s7: "ec4647",
+  q0: "cce3fd",
+  q1: "b6d5f8",
+  q2: "9dc8f7",
+  q3: "84b9f3",
+  q4: "6aabf1",
+  q5: "338ced",
+  q6: "2370cd",
+  q7: "1757ac",
+  q8: "0e3d7e",
+  d0: "dc3c3d",
+  d1: "f3aaa8",
+  d2: "84b9f3",
+  d3: "1b64be",
+  dt0: "ffffff",
+  dt1: "191919",
+  dt2: "191919",
+  dt3: "ffffff",
 };
 function inkColor(ink: Ink) {
   const hex = inks[ink] ?? (/^t[5-8]$/.test(ink) ? inks.white : inks.text);
@@ -66,13 +96,15 @@ export async function createPdf({
         return supported.has(base.codePointAt(0)!) ? base : "?";
       })
       .join("");
-  const fit = (text: string, font: PDFFont, fontSize: number, width: number) => {
+  const fit = (
+    text: string,
+    font: PDFFont,
+    fontSize: number,
+    width: number,
+  ) => {
     let result = clean(text);
     if (font.widthOfTextAtSize(result, fontSize) <= width) return result;
-    while (
-      result &&
-      font.widthOfTextAtSize(`${result}…`, fontSize) > width
-    ) {
+    while (result && font.widthOfTextAtSize(`${result}…`, fontSize) > width) {
       result = result.slice(0, -1);
     }
     return `${result}…`;
@@ -87,7 +119,12 @@ export async function createPdf({
   const ensure = (height: number) => {
     if (y - height < MARGIN + 16) addPage();
   };
-  const write = (text: string, fontSize: number, font = regular, color = black) => {
+  const write = (
+    text: string,
+    fontSize: number,
+    font = regular,
+    color = black,
+  ) => {
     ensure(fontSize + 5);
     y -= fontSize + 5;
     page.drawText(fit(text, font, fontSize, size[0] - 2 * MARGIN), {
@@ -99,11 +136,19 @@ export async function createPdf({
     });
   };
 
-  write(title, 15, bold);
-  for (const line of subtitle) write(line, 9.5, regular, gray);
-  y -= 8;
+  const writeTitle = (text: string, lines: string[]) => {
+    write(text, 15, bold);
+    for (const line of lines) write(line, 9.5, regular, gray);
+    y -= 8;
+  };
+  writeTitle(title, subtitle);
 
   return {
+    /** Starts another document on a new page, with its own title. */
+    next(text: string, lines: string[]) {
+      addPage();
+      writeTitle(text, lines);
+    },
     heading(text: string) {
       ensure(60);
       y -= 8;
@@ -133,7 +178,13 @@ export async function createPdf({
         y -= 14;
         for (const { label, ink } of legend) {
           const text = fit(label, regular, 8, 150);
-          page.drawRectangle({ x, y, width: 8, height: 8, color: inkColor(ink) });
+          page.drawRectangle({
+            x,
+            y,
+            width: 8,
+            height: 8,
+            color: inkColor(ink),
+          });
           page.drawText(text, { x: x + 12, y: y + 1, size: 8, font: regular });
           x += 28 + regular.widthOfTextAtSize(text, 8);
         }
@@ -213,7 +264,12 @@ export async function createPdf({
         y -= ROW_HEIGHT;
         let x = MARGIN;
         columns.forEach((column, index) => {
-          const text = fit(String(cells[index]), font, FONT_SIZE, column.width - 4);
+          const text = fit(
+            String(cells[index]),
+            font,
+            FONT_SIZE,
+            column.width - 4,
+          );
           const space =
             column.width - 4 - font.widthOfTextAtSize(text, FONT_SIZE);
           const offset =
@@ -280,7 +336,13 @@ export async function createPdf({
           thickness: 0.7,
           color: black,
         });
-        page.drawText(label, { x, y: y - 11, size: 8, font: regular, color: gray });
+        page.drawText(label, {
+          x,
+          y: y - 11,
+          size: 8,
+          font: regular,
+          color: gray,
+        });
         x += width + 20;
       }
       y -= 20;

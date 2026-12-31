@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { canSeeSchedules } from "../lib/access";
 import { groups, isFamily } from "../lib/permissions";
-import { getUser } from "../lib/session";
+import { can, getUser } from "../lib/session";
 import ApplyLook from "./apply-look";
 import { loadProfile } from "./profile/data";
 import ProfileMenu from "./profile/profile-menu";
@@ -11,11 +11,12 @@ import TabsMenu from "./tabs-menu";
 
 async function AllowedTabs() {
   const user = await getUser();
-  // The other tabs are about whole schools. Families have everything on Home.
-  const hasTabs = user && !isFamily(user.group);
+  // The other tabs are about whole schools. Families have everything else on Home.
+  const isStaff = user && !isFamily(user.group);
   return (
     <Tabs
-      permissions={hasTabs ? [...user.permissions] : []}
+      permissions={isStaff ? [...user.permissions] : []}
+      hasMessages={!!user && can(user, "messages")}
       seesSchedules={!!user && canSeeSchedules(user)}
       seesReports={!!user && canSeeReports(user)}
       isAdmin={user?.group === "admin"}

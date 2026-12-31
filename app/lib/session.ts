@@ -11,6 +11,7 @@ import {
   type ClockLook,
   readChart,
   readClock,
+  readGuide,
   readLook,
   readTabs,
   type TabsPlace,
@@ -48,6 +49,8 @@ export type User = {
   chart: ChartLook;
   /** How the clock on Home looks. */
   clock: ClockLook;
+  /** A line follows the mouse on line charts. */
+  guide: boolean;
   /** How far ahead their calendar announces things. */
   notice: Notice;
   /** "MM-DD", if they've entered it. A student's is in their record instead. */
@@ -116,6 +119,8 @@ type UserRow = {
   updated_by: string | null;
   group_settings: Settings | null;
   used_two_step: boolean;
+  skips_two_step: boolean;
+  messages_on: boolean;
   look: unknown;
   notice_count: number;
   notice_unit: string;
@@ -141,7 +146,9 @@ export async function loadUser(token: string): Promise<User | null> {
        -- Once their app is set up, Cognito won't sign them in without a code.
        -- Sessions from before that don't count, except the one that set it up.
        coalesce(u.mfa_jti = $2 OR to_timestamp($3) > u.mfa_at, false)
-         AS used_two_step
+         AS used_two_step,
+       coalesce((SELECT messages_on FROM public.portal_settings), true)
+         AS messages_on
        FROM public.portal_users u WHERE user_id = $1`,
       [sub, claims.jti, claims.auth_time],
     );
@@ -166,17 +173,26 @@ export async function loadUser(token: string): Promise<User | null> {
   const [row] = rows;
   if (!row?.is_active) return null;
   const group = isGroup(row.group_name) ? row.group_name : null;
+  const permissions = permissionsFor(
+    group,
+    row.group_settings ?? {},
+    row.overrides,
+  );
+  // An admin can turn messages off for everyone, admins too.
+  if (!row.messages_on) permissions.delete("messages");
   return {
     id: sub,
     username,
     group,
-    permissions: permissionsFor(group, row.group_settings ?? {}, row.overrides),
+    permissions,
     scope: getScope(group, row),
-    lacksTwoStep: needsTwoStep(group) && !row.used_two_step,
+    lacksTwoStep:
+      needsTwoStep(group) && !row.skips_two_step && !row.used_two_step,
     look: readLook(row.look),
     tabs: readTabs(row.look),
     chart: readChart(row.look),
     clock: readClock(row.look),
+    guide: readGuide(row.look),
     notice: isNotice(row.notice_count, row.notice_unit)
       ? ({ count: row.notice_count, unit: row.notice_unit } as Notice)
       : { count: 1, unit: "weeks" },

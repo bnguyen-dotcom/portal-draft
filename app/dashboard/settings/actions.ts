@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isHex } from "../../lib/color";
+import { logAccess } from "../../lib/access";
 import { query } from "../../lib/db";
 import {
   type ClockLook,
@@ -115,6 +116,27 @@ export async function saveClock(clock: ClockLook): Promise<void> {
   }
 }
 
+/** Saves whether a line follows the mouse on the person's line charts. */
+export async function saveGuide(isOn: boolean): Promise<void> {
+  const user = await getUser();
+  if (!user) redirect("/");
+  if (typeof isOn !== "boolean") return;
+  try {
+    await query(
+      `UPDATE public.portal_users
+       SET look = look || jsonb_build_object('guide', $2::boolean)
+       WHERE user_id = $1`,
+      [user.id, isOn],
+    );
+  } catch (error) {
+    // The charts still look right for now, so there's nothing to tell them.
+    console.error(
+      "Saving the chart line failed:",
+      (error as { code?: string }).code ?? "no error code",
+    );
+  }
+}
+
 /** Saves where the signed-in person's own tabs are. */
 export async function saveTabs(place: TabsPlace): Promise<boolean> {
   const user = await getUser();
@@ -135,4 +157,36 @@ export async function saveTabs(place: TabsPlace): Promise<boolean> {
     );
     return false;
   }
+}
+
+/**
+ * Turns messages on or off for everyone. This only changes who can open them:
+ * every message stays in the database either way.
+ */
+export async function setMessagesOn(isOn: boolean): Promise<SaveState> {
+  const user = await getUser();
+  if (!user) redirect("/");
+  if (user.group !== "admin") return failed("Only admins can change this.");
+  if (typeof isOn !== "boolean") return failed("That request isn't valid.");
+  try {
+    await query(
+      `UPDATE public.portal_settings
+       SET messages_on = $1, updated_by = $2, updated_at = now()`,
+      [isOn, user.username],
+    );
+  } catch (error) {
+    console.error(
+      "Changing messages failed:",
+      (error as { code?: string }).code ?? "no error code",
+    );
+    return failed("Couldn't save. Please try again.");
+  }
+  await logAccess(user, isOn ? "Turned on messages" : "Turned off messages");
+  revalidatePath("/dashboard", "layout");
+  return {
+    message: isOn
+      ? "Messages are on. Everything from before is back."
+      : "Messages are off. Nothing was deleted.",
+    isError: false,
+  };
 }
