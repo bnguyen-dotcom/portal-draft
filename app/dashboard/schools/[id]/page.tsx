@@ -2,17 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { visibleSchools } from "../../../lib/access";
+import { canSeeSchedules, visibleSchools } from "../../../lib/access";
 import { query } from "../../../lib/db";
 import { can, requireUser, type User } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
 import BarList from "../../bar-list";
-import { type Bells, formatTime } from "../../calendar/days";
-import { mutedClass } from "../../grades/styles";
+import { type Bells, formatClock } from "../../calendar/days";
+import { linkClass, mutedClass } from "../../grades/styles";
+import { canChangeTimes } from "../../schedules/access";
 import { compareGrades } from "../../student-filters";
 import { listHref, loadStudents, StudentTable } from "../../student-list";
-import { saveBells } from "../actions";
-import BellsForm from "../bells-form";
 import { formatGrades } from "../format-grades";
 
 export const metadata: Metadata = {
@@ -59,18 +58,20 @@ async function loadSchool(user: User, id: string) {
 
 /** When a school's periods meet. Everyone's calendar follows it. */
 function ClassTimes({ school, canEdit }: { school: School; canEdit: boolean }) {
-  const [hour, minute] = school.first_class_at.split(":").map(Number);
   const isDaily = school.bell_schedule === "daily";
   return (
     <section className="mt-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
       <h2 className="mb-1 text-lg font-semibold">Class times</h2>
-      <p className={`mb-4 ${mutedClass}`}>
-        {canEdit
-          ? "Everyone's calendar follows this. With odd and even days, periods 1, 3 and 5 meet one school day, and 2, 4 and 6 the next. The times allow 5 minutes between classes and 35 for lunch."
-          : `${isDaily ? "Every period meets every day" : "Odd and even periods take turns, one school day each"}, from ${formatTime(hour * 60 + minute)}, for ${school.class_minutes} minutes each.`}
+      <p className={mutedClass}>
+        {`${isDaily ? "Every period meets every day" : "Odd and even periods take turns, one school day each"}, from ${formatClock(school.first_class_at)}, for ${school.class_minutes} minutes each.`}
       </p>
       {canEdit && (
-        <BellsForm save={saveBells.bind(null, school.school_id)} bells={school} />
+        <Link
+          href="/dashboard/schedules/times"
+          className={`mt-3 inline-block text-sm ${linkClass}`}
+        >
+          Change class times
+        </Link>
       )}
     </section>
   );
@@ -156,7 +157,7 @@ async function SchoolDetails({
       </div>
       {/* Elementary classes last all day, so they have no periods. */}
       {!(Number(school.highest_grade) <= 5) && (
-        <ClassTimes school={school} canEdit={can(user, "edit_schools")} />
+        <ClassTimes school={school} canEdit={canSeeSchedules(user) && canChangeTimes(user)} />
       )}
       {can(user, "students") && (
         <section className="mt-10">

@@ -20,6 +20,7 @@ import HomeroomView from "./homeroom-view";
 import { failed, LoadError } from "./parts";
 import Moves from "./moves";
 import PeriodView from "./period-view";
+import { chooseSchool } from "./school-picker";
 import StudentView from "./student-view";
 
 export const metadata: Metadata = {
@@ -67,9 +68,7 @@ async function Schedules({
   const schools = await loadSchools(user).catch(failed);
   if (!schools) return <LoadError />;
   if (schools.length === 0) return <p>There are no schools yet.</p>;
-  const school =
-    schools.find((item) => item.school_id === requested.school) ??
-    (schools.length === 1 ? schools[0] : undefined);
+  const school = chooseSchool(schools, requested.school);
   const everything =
     school && (await loadSchedule(school.school_id).catch(failed));
   if (school && !everything) return <LoadError />;

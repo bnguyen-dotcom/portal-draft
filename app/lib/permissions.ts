@@ -142,6 +142,22 @@ export const permissions = {
     defaults: ["office"],
     never: ["teacher", ...families],
   },
+  manage_schedule: {
+    label: "Classes, class times and events",
+    hint: "Add and change classes and teachers, when classes meet, and school events",
+    changes: true,
+    needs: ["students", "grades"],
+    defaults: ["district", "office"],
+    never: ["teacher", ...families],
+  },
+  edit_calendar: {
+    label: "Days off",
+    hint: "Change school days and breaks for every school, which attendance counts",
+    changes: true,
+    needs: ["students", "grades"],
+    defaults: ["district"],
+    never: ["office", "teacher", ...families],
+  },
   enter_grades: {
     label: "Enter grades",
     hint: "Assignments, scores, grades and comments in their own classes, until the term closes",

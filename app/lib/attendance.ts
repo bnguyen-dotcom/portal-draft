@@ -114,6 +114,8 @@ export async function loadSummaries({
        FROM enrolled e JOIN public.absences a
          ON a.student_uuid = e.student_uuid
          AND a.day BETWEEN e.entry_date AND e.last_date
+       -- Absences saved before a day was turned into a day off don't count.
+       JOIN public.school_days d ON d.district_id = $1 AND d.day = a.day
        GROUP BY e.student_uuid, e.school_id
      )
      SELECT x.*, s.student_id, s.local_id, s.first_name, s.last_name,

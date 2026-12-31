@@ -19,12 +19,13 @@ import {
 const views = { day: "Day", week: "Week", month: "Month" } as const;
 type View = keyof typeof views;
 
-const icons = { holiday: "★", closed: "✕", birthday: "🎂", school: "●" };
+const icons = { holiday: "★", closed: "✕", birthday: "🎂", school: "●", event: "◆" };
 const eventColors: Record<CalendarEvent["kind"], string> = {
   holiday: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   closed: "bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100",
   birthday: "bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-200",
   school: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200",
+  event: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
 };
 
 const longDay = (day: string) =>
@@ -156,11 +157,8 @@ function summarize(meetings: Meeting[], index: number, showNames: boolean) {
 }
 
 export default function Calendar({ data }: { data: CalendarData }) {
-  const { today, years, birthday, classes, rotating } = data;
-  const calendar = useMemo(
-    () => createCalendar(years, birthday),
-    [years, birthday],
-  );
+  const { today, classes, rotating } = data;
+  const calendar = useMemo(() => createCalendar(data), [data]);
   const [view, setView] = useState<View>("month");
   const [day, setDay] = useState(today);
   const showNames = new Set(classes.map((item) => item.student)).size > 1;
@@ -208,14 +206,14 @@ export default function Calendar({ data }: { data: CalendarData }) {
       </h3>
       {events.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-2">
-          {events.map((event) => (
-            <li key={event.label}>
+          {events.map((event, index) => (
+            <li key={index}>
               <EventLabel event={event} />
             </li>
           ))}
         </ul>
       )}
-      {events.length === 0 && (
+      {(events.length === 0 || schoolDay) && (
         <p className={`mt-1 ${mutedClass}`}>{dayStatus(calendar, day)}</p>
       )}
       {schoolDay && (
@@ -324,8 +322,8 @@ export default function Calendar({ data }: { data: CalendarData }) {
                     {shortDay(date)}
                   </span>
                   <span className="flex min-w-40 flex-1 flex-wrap items-center gap-2 text-sm">
-                    {dayEvents.map((event) => (
-                      <EventLabel key={event.label} event={event} />
+                    {dayEvents.map((event, index) => (
+                      <EventLabel key={index} event={event} />
                     ))}
                     {(info || dayEvents.length === 0) && (
                       <span className="text-zinc-600 dark:text-zinc-400">
@@ -419,8 +417,8 @@ function MonthEvents({
     <section className="mt-5">
       <h3 className="mb-2 font-semibold">In {month}</h3>
       <ul className="flex flex-wrap gap-2">
-        {runs.map((run) => (
-          <li key={`${run.from} ${run.label}`}>
+        {runs.map((run, index) => (
+          <li key={index}>
             <EventLabel
               event={run}
               dates={

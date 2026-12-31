@@ -385,8 +385,11 @@ export async function studentReport(
     reason: string | null;
     periods: number[] | null;
   }>(
-    `SELECT day, kind, reason, periods FROM public.absences
-     WHERE student_uuid = $1 AND day <= $2 ORDER BY day DESC`,
+    `SELECT a.day, a.kind, a.reason, a.periods FROM public.absences a
+     JOIN public.students s ON s.id = a.student_uuid
+     JOIN public.school_days d ON d.district_id = s.district_id
+       AND d.day = a.day
+     WHERE a.student_uuid = $1 AND a.day <= $2 ORDER BY a.day DESC`,
     [student.id, today],
   );
   const pdf = await createPdf({

@@ -6,9 +6,14 @@ import { canSeeSchedules } from "../../../lib/access";
 import { can, requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
 import { BackLink } from "../../grades/parts";
-import { linkClass, mutedClass } from "../../grades/styles";
+import { boxClass, linkClass, mutedClass } from "../../grades/styles";
 import { saveClassSeats } from "../actions";
-import { loadClassSchool, loadSchedule, scheduleHref } from "../data";
+import {
+  loadClassSchool,
+  loadSchedule,
+  periodsOf,
+  scheduleHref,
+} from "../data";
 import {
   countStudents,
   failed,
@@ -16,6 +21,9 @@ import {
   LoadError,
   StudentNames,
 } from "../parts";
+import { canManageSchedule } from "../access";
+import { changePlace } from "../manage-actions";
+import { ClassForm } from "../manage-forms";
 import SeatsForm from "../seats-form";
 
 export const metadata: Metadata = {
@@ -43,6 +51,11 @@ async function Roster({
   const students = schedule.students.filter(({ class_ids }) =>
     class_ids.includes(classId),
   );
+  const homerooms = new Set(
+    schedule.classes
+      .filter(({ period }) => period === null)
+      .map(({ teacher_id }) => teacher_id),
+  );
   return (
     <>
       <BackLink
@@ -64,6 +77,35 @@ async function Roster({
           .filter(Boolean)
           .join(" · ")}
       </p>
+      {canManageSchedule(user) && item.period !== null && (
+        <section className={`mb-6 p-5 ${boxClass}`}>
+          <h2 className="mb-1 text-lg font-semibold">
+            Change teacher, period or room
+          </h2>
+          <p className={`mb-3 ${mutedClass}`}>
+            Students stay in the class. A new teacher takes over the gradebook.
+          </p>
+          <ClassForm
+            save={changePlace.bind(null, school.school_id, classId, {
+              teacher_id: item.teacher_id,
+              period: item.period,
+              room: item.room,
+            })}
+            teachers={schedule.teachers
+              .filter(
+                ({ teacher_id, is_active }) =>
+                  teacher_id === item.teacher_id ||
+                  (is_active && !homerooms.has(teacher_id)),
+              )
+              .map(({ teacher_id, name }) => ({
+                value: teacher_id,
+                label: name,
+              }))}
+            place={item}
+            periods={periodsOf(schedule)}
+          />
+        </section>
+      )}
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="text-lg font-semibold">
           {item.seat_limit === null

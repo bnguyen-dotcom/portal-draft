@@ -25,6 +25,9 @@ export default async function StudentAttendance({
       periods: number[] | null;
     }>(
       `SELECT a.day, a.kind, a.reason, a.periods FROM public.absences a
+       JOIN public.students s ON s.id = a.student_uuid
+       JOIN public.school_days d ON d.district_id = s.district_id
+         AND d.day = a.day
        WHERE a.student_uuid = $1 AND a.day >= (
          SELECT max(entry_date) FROM public.enrollments WHERE student_uuid = $1)
        ORDER BY a.day DESC`,

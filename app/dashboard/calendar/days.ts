@@ -69,7 +69,7 @@ export function holidaysIn(year: number) {
 }
 
 export type CalendarEvent = {
-  kind: "holiday" | "closed" | "birthday" | "school";
+  kind: "holiday" | "closed" | "birthday" | "school" | "event";
   label: string;
 };
 
@@ -89,8 +89,22 @@ function nameBreak(days: string[]) {
     : "No school";
 }
 
-/** Works out what happens on any date. `birthday` is "MM-DD". */
-export function createCalendar(years: SchoolYear[], birthday: string | null) {
+export type SchoolEvent = { label: string; from: string; to: string };
+
+/** Works out what happens on any date. */
+export function createCalendar({
+  years,
+  birthday = null,
+  names = {},
+  schoolEvents = [],
+}: {
+  years: SchoolYear[];
+  /** "MM-DD" */
+  birthday?: string | null;
+  /** What the district calls a day off, by date. */
+  names?: Record<string, string>;
+  schoolEvents?: SchoolEvent[];
+}) {
   const schoolDays = new Map<string, SchoolDay>();
   const closed = new Map<string, string>();
   const school = new Map<string, string>();
@@ -111,7 +125,9 @@ export function createCalendar(years: SchoolYear[], birthday: string | null) {
         continue;
       }
       const label = gap.length > 0 && nameBreak(gap);
-      if (label) for (const missed of gap) closed.set(missed, label);
+      if (label) {
+        for (const missed of gap) closed.set(missed, names[missed] ?? label);
+      }
       gap = [];
     }
     // Until next year's calendar is in, only June and July are sure to be off.
@@ -157,6 +173,9 @@ export function createCalendar(years: SchoolYear[], birthday: string | null) {
       }
       const milestone = school.get(day);
       if (milestone) events.push({ kind: "school", label: milestone });
+      for (const { label, from, to } of schoolEvents) {
+        if (from <= day && day <= to) events.push({ kind: "event", label });
+      }
       return events;
     },
   };
@@ -170,8 +189,12 @@ export function listEvents(calendar: Calendar, from: string, to: string) {
   const runs: EventRun[] = [];
   for (let day = from; day <= to; day = addDays(day, 1)) {
     for (const event of calendar.events(day)) {
-      const open = runs.find(
-        (run) => run.label === event.label && run.kind === "closed",
+      const open = runs.findLast(
+        (run) =>
+          run.label === event.label &&
+          run.kind === event.kind &&
+          ["closed", "event"].includes(run.kind) &&
+          run.to < day,
       );
       const gap = open ? toTime(day) - toTime(open.to) : Infinity;
       const isNext = gap === DAY || (gap === 3 * DAY && weekdayOf(day) === 1);
@@ -187,21 +210,28 @@ export type Bells = {
   /** "HH:MM", or with seconds. */
   first_class_at: string;
   class_minutes: number;
+  passing_minutes: number;
+  lunch_minutes: number;
+  /** How many classes there are before lunch. */
+  lunch_after: number;
 };
 
 /** Whether a period meets on the school year's nth day (from 0). */
 export const meets = (bells: Bells, period: number, index: number) =>
   bells.bell_schedule === "daily" || period % 2 !== index % 2;
 
-const PASSING = 5;
-const LUNCH = 35;
-
 export function formatTime(minutes: number) {
   const hour = Math.floor(minutes / 60) % 24;
   return `${hour % 12 || 12}:${pad(minutes % 60)} ${hour < 12 ? "AM" : "PM"}`;
 }
 
-/** When a period starts and ends, allowing for lunch in the middle. */
+/** "18:30" or "18:30:00" as "6:30 PM". */
+export function formatClock(time: string) {
+  const [hour, minute] = time.split(":").map(Number);
+  return formatTime(hour * 60 + minute);
+}
+
+/** When a period starts and ends, allowing for lunch. */
 export function periodTime(bells: Bells, period: number) {
   const isDaily = bells.bell_schedule === "daily";
   const slot = isDaily ? period - 1 : Math.floor((period - 1) / 2);
@@ -209,7 +239,7 @@ export function periodTime(bells: Bells, period: number) {
   const start =
     hour * 60 +
     minute +
-    slot * (bells.class_minutes + PASSING) +
-    (slot >= (isDaily ? 4 : 2) ? LUNCH : 0);
+    slot * (bells.class_minutes + bells.passing_minutes) +
+    (slot >= bells.lunch_after ? bells.lunch_minutes : 0);
   return `${formatTime(start)} – ${formatTime(start + bells.class_minutes)}`;
 }
