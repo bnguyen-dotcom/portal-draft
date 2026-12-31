@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { canSeeStudent, logAccess } from "../../../lib/access";
 import { query } from "../../../lib/db";
-import { createDownloadUrl } from "../../../lib/documents";
+import { createDownloadUrl, documentKey } from "../../../lib/documents";
 import { can, getUser } from "../../../lib/session";
 import { isUuid } from "../../../lib/uuid";
 
@@ -32,8 +32,7 @@ export async function GET(
     }
 
     const url = await createDownloadUrl(
-      rows[0].student_uuid,
-      id,
+      documentKey(rows[0].student_uuid, id),
       rows[0].file_name,
     );
     await logAccess(user, "Downloaded document", {

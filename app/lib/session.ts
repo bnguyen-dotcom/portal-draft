@@ -8,7 +8,9 @@ import { isNotice, type Notice } from "../dashboard/calendar/notice";
 import {
   type ChartLook,
   type Look,
+  type ClockLook,
   readChart,
+  readClock,
   readLook,
   readTabs,
   type TabsPlace,
@@ -44,6 +46,8 @@ export type User = {
   tabs: TabsPlace;
   /** How the attendance chart looks. */
   chart: ChartLook;
+  /** How the clock on Home looks. */
+  clock: ClockLook;
   /** How far ahead their calendar announces things. */
   notice: Notice;
   /** "MM-DD", if they've entered it. A student's is in their record instead. */
@@ -172,6 +176,7 @@ export async function loadUser(token: string): Promise<User | null> {
     look: readLook(row.look),
     tabs: readTabs(row.look),
     chart: readChart(row.look),
+    clock: readClock(row.look),
     notice: isNotice(row.notice_count, row.notice_unit)
       ? ({ count: row.notice_count, unit: row.notice_unit } as Notice)
       : { count: 1, unit: "weeks" },

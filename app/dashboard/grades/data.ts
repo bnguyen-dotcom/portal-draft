@@ -6,6 +6,7 @@ import {
 import { query } from "../../lib/db";
 import { today } from "../../lib/school-calendar";
 import { can, type User } from "../../lib/session";
+import type { HandIn, Link } from "../assignments/rules";
 import type { GradeTerm, Scale, Score, Term, TermState } from "./rules";
 
 export const isId = (value: string) => /^\d{1,15}$/.test(value);
@@ -84,6 +85,12 @@ export type Assignment = {
   due_on: string;
 };
 
+export type AssignmentDetail = Assignment & {
+  instructions: string;
+  links: Link[];
+  hand_in: HandIn;
+};
+
 /**
  * SQL for the fall grade a student brought from the same subject with another
  * teacher. `g` and `c` are their place in the class, and the class.
@@ -113,10 +120,16 @@ export type RosterStudent = {
 export async function loadGradebook(user: User, classId: string, term: Term) {
   const params: unknown[] = [classId, term];
   const [assignments, students] = await Promise.all([
-    query<Assignment>(
-      `SELECT assignment_id, term, title, points::float8 AS points, due_on
-       FROM public.assignments WHERE class_id = $1 AND term = $2
-       ORDER BY due_on DESC, assignment_id DESC`,
+    query<Assignment & { hand_in: HandIn; handed_in: number }>(
+      `SELECT a.assignment_id, a.term, a.title, a.points::float8 AS points,
+         a.due_on, a.hand_in, (
+           SELECT count(*)::int FROM public.assignment_submissions b
+           JOIN public.student_classes g ON g.student_uuid = b.student_uuid
+             AND g.class_id = a.class_id AND g.left_on IS NULL
+           WHERE b.assignment_id = a.assignment_id
+         ) AS handed_in
+       FROM public.assignments a WHERE a.class_id = $1 AND a.term = $2
+       ORDER BY a.due_on DESC, a.assignment_id DESC`,
       [classId, term],
     ),
     query<RosterStudent>(
@@ -267,8 +280,9 @@ export async function loadClasses(user: User, schoolId: string | null) {
 /** One of a class's assignments. Load the class first to check access. */
 export async function loadAssignment(classId: string, assignmentId: string) {
   if (!isId(assignmentId)) return null;
-  const { rows } = await query<Assignment>(
-    `SELECT assignment_id, term, title, points::float8 AS points, due_on
+  const { rows } = await query<AssignmentDetail>(
+    `SELECT assignment_id, term, title, points::float8 AS points, due_on,
+       instructions, links, hand_in
      FROM public.assignments WHERE assignment_id = $1 AND class_id = $2`,
     [assignmentId, classId],
   );

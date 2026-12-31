@@ -4,9 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canSeeStudent, logAccess } from "../../lib/access";
 import { query } from "../../lib/db";
+import { assignmentKey, deleteFile } from "../../lib/documents";
 import { today } from "../../lib/school-calendar";
 import { can, getUser, type User } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
+import { isHandIn, MAX_INSTRUCTIONS, readLinks } from "../assignments/rules";
 import { isId, loadClass, termState } from "./data";
 import {
   type GradeTerm,
@@ -18,7 +20,12 @@ import {
   termLabels,
 } from "./rules";
 
-export type SaveState = { message: string; isError: boolean } | null;
+export type SaveState = {
+  message: string;
+  isError: boolean;
+  /** The assignment that was saved. */
+  id?: string;
+} | null;
 
 const failed = (message: string): SaveState => ({ message, isError: true });
 const saved = (message = "Saved."): SaveState => ({ message, isError: false });
@@ -119,6 +126,21 @@ export async function saveAssignment(
   if (!title || title.length > 100) {
     return failed("Enter a title of up to 100 characters.");
   }
+  // Forms send line breaks as two characters, which would count twice.
+  const instructions = String(formData.get("instructions") ?? "")
+    .replaceAll("\r\n", "\n")
+    .trim();
+  if (instructions.length > MAX_INSTRUCTIONS) {
+    return failed(`Instructions can be up to ${MAX_INSTRUCTIONS} characters.`);
+  }
+  const links = readLinks(
+    formData.getAll("link_label").map(String),
+    formData.getAll("link_url").map(String),
+  );
+  if (typeof links === "string") return failed(links);
+  const handIn = formData.get("hand_in");
+  if (!isHandIn(handIn)) return failed("Choose how students hand it in.");
+  let savedId: string;
   try {
     const item = await loadEditable(user, classId, term, true);
     if (typeof item === "string") return failed(item);
@@ -143,20 +165,26 @@ export async function saveAssignment(
       points,
       dueOn,
       user.username,
+      instructions,
+      JSON.stringify(links),
+      handIn,
     ];
     const { rows } =
       assignmentId === null
-        ? await query(
+        ? await query<{ assignment_id: string }>(
             `INSERT INTO public.assignments
-               (class_id, term, title, points, due_on, updated_by)
-             SELECT $1::bigint, $2::text, $5, $6::numeric, $7::date, $8
+               (class_id, term, title, points, due_on, updated_by,
+                instructions, links, hand_in)
+             SELECT $1::bigint, $2::text, $5, $6::numeric, $7::date, $8,
+               $9, $10::jsonb, $11
              WHERE ${isPlannable()} RETURNING assignment_id`,
             params,
           )
-        : await query(
+        : await query<{ assignment_id: string }>(
             `UPDATE public.assignments a SET title = $5, points = $6::numeric,
-               due_on = $7::date, updated_by = $8, updated_at = now()
-             WHERE a.assignment_id = $9::bigint AND a.class_id = $1::bigint
+               due_on = $7::date, updated_by = $8, updated_at = now(),
+               instructions = $9, links = $10::jsonb, hand_in = $11
+             WHERE a.assignment_id = $12::bigint AND a.class_id = $1::bigint
                AND a.term = $2::text AND ${isPlannable()}
                AND NOT EXISTS (SELECT 1 FROM public.assignment_scores s
                  WHERE s.assignment_id = a.assignment_id
@@ -169,6 +197,7 @@ export async function saveAssignment(
         "Couldn't save that. If someone already scored more than the new points, change their score first.",
       );
     }
+    savedId = String(rows[0].assignment_id);
     await logAccess(
       user,
       assignmentId === null ? "Added assignment" : "Changed assignment",
@@ -179,7 +208,11 @@ export async function saveAssignment(
     return failed(COULD_NOT_SAVE);
   }
   revalidatePath("/dashboard", "layout");
-  return saved(assignmentId === null ? "Added." : undefined);
+  return {
+    message: assignmentId === null ? "Added." : "Saved.",
+    isError: false,
+    id: savedId,
+  };
 }
 
 /** Deletes an assignment. The history keeps the scores it had. */
@@ -195,7 +228,10 @@ export async function deleteAssignment(
   try {
     const item = await loadEditable(user, classId, term, true);
     if (typeof item === "string") return failed(item);
-    const { rows } = await query<{ title: string }>(
+    const { rows } = await query<{
+      title: string;
+      files: { id: string; student: string | null }[];
+    }>(
       `WITH target AS (
          SELECT a.assignment_id, a.title FROM public.assignments a
          WHERE a.assignment_id = $5::bigint AND a.class_id = $1::bigint
@@ -211,7 +247,11 @@ export async function deleteAssignment(
          DELETE FROM public.assignments a USING target t
          WHERE a.assignment_id = t.assignment_id
        )
-       SELECT title FROM target`,
+       SELECT title, coalesce((
+         SELECT jsonb_agg(jsonb_build_object('id', f.file_id,
+           'student', f.student_uuid))
+         FROM public.assignment_files f JOIN target USING (assignment_id)
+       ), '[]') AS files FROM target`,
       [
         ...editableParams(user, classId, term),
         assignmentId,
@@ -220,6 +260,12 @@ export async function deleteAssignment(
       ],
     );
     if (rows.length === 0) return failed(CHANGED);
+    // Nothing lists them any more, so one that stays behind is only reported.
+    for (const { id, student } of rows[0].files) {
+      await deleteFile(assignmentKey(assignmentId, student, id)).catch(
+        (error) => logError("Deleting an assignment's file", error),
+      );
+    }
     await logAccess(user, "Deleted assignment", {
       detail: `${item.course_name}, class ${classId}: ${rows[0].title}`,
     });

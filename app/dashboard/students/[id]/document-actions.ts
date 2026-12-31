@@ -7,6 +7,7 @@ import { query } from "../../../lib/db";
 import {
   createUpload,
   deleteFile,
+  documentKey,
   getUploadedFile,
 } from "../../../lib/documents";
 import { can, requireUser } from "../../../lib/session";
@@ -29,7 +30,10 @@ export async function startUpload(studentId: string, contentType: string) {
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(contentType)
       ? contentType
       : "application/octet-stream";
-    const { url, fields } = await createUpload(studentId, documentId, type);
+    const { url, fields } = await createUpload(
+      documentKey(studentId, documentId),
+      type,
+    );
     return { documentId, url, fields };
   } catch (error) {
     console.error("Starting an upload failed:", (error as Error).name);
@@ -53,7 +57,7 @@ export async function finishUpload(
   try {
     const user = await getEditor(studentId);
     if (!user) return false;
-    const file = await getUploadedFile(studentId, documentId);
+    const file = await getUploadedFile(documentKey(studentId, documentId));
     const { rows } = await query(
       `INSERT INTO public.student_documents (document_id, district_id,
          student_uuid, file_name, content_type, size_bytes, uploaded_by)
@@ -87,7 +91,7 @@ export async function deleteDocument(documentId: string) {
     if (!user) return false;
 
     // The file goes first: if that fails, it stays listed and can be retried.
-    await deleteFile(studentId, documentId);
+    await deleteFile(documentKey(studentId, documentId));
     await query("DELETE FROM public.student_documents WHERE document_id = $1", [
       documentId,
     ]);

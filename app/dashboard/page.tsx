@@ -5,7 +5,7 @@ import { isFamily } from "../lib/permissions";
 import { requireUser } from "../lib/session";
 import { setupMessage } from "./allowed";
 import CalendarCard from "./calendar/calendar-card";
-import ClockCard from "./clock/clock-card";
+import WithClock from "./clock/clock-card";
 import FamilyHome from "./family-home";
 import { canAdd, forms } from "./forms";
 import HomeSummary from "./home-summary";
@@ -18,28 +18,31 @@ async function HomeContent() {
   const user = await requireUser();
   const message = setupMessage(user);
   if (!message && isFamily(user.group)) return <FamilyHome user={user} />;
-  const addable = Object.entries(forms).filter(
-    ([name]) => !message && canAdd(user, name),
+  const addable = Object.entries(forms).filter(([name]) => canAdd(user, name));
+
+  const heading = (
+    <h1 className="text-3xl font-semibold tracking-tight break-words">
+      Welcome, {user.username}
+    </h1>
   );
+  if (message) {
+    return (
+      <>
+        {heading}
+        <p className="mt-8">{message}</p>
+      </>
+    );
+  }
 
   return (
     <>
-      <h1 className="text-3xl font-semibold tracking-tight break-words">
-        Welcome, {user.username}
-      </h1>
-      {!message && (
-        <>
-          <ClockCard user={user} />
-          <CalendarCard user={user} />
-        </>
-      )}
-      <Suspense fallback={<p className="mt-8">Loading totals…</p>}>
-        {message ? (
-          <p className="mt-8">{message}</p>
-        ) : (
+      {heading}
+      <WithClock user={user}>
+        <CalendarCard user={user} />
+        <Suspense fallback={<p className="mt-8">Loading totals…</p>}>
           <HomeSummary user={user} />
-        )}
-      </Suspense>
+        </Suspense>
+      </WithClock>
       {addable.length > 0 && (
         <section className="mt-10">
           <h2 className="mb-4 text-xl font-semibold">Add records</h2>

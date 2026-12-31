@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { isFamily } from "../../../../lib/permissions";
 import CalendarCard from "../../../calendar/calendar-card";
-import ClockCard from "../../../clock/clock-card";
+import WithClock from "../../../clock/clock-card";
 import Card from "../card";
 import StudentChanges from "../student-changes";
 import StudentDashboard from "../student-dashboard";
@@ -19,14 +19,9 @@ export default function OverviewPage({
     <StudentTab
       params={params}
       tab=""
-      render={(id, user) => (
-        <>
-          {isFamily(user.group) && (
-            <>
-              <ClockCard user={user} studentId={id} />
-              <CalendarCard user={user} studentId={id} />
-            </>
-          )}
+      render={(id, user) => {
+        const cards = (
+          <>
           <Suspense
             fallback={
               <Card title="To do">
@@ -45,8 +40,16 @@ export default function OverviewPage({
           >
             <StudentChanges studentId={id} />
           </Suspense>
-        </>
-      )}
+          </>
+        );
+        if (!isFamily(user.group)) return cards;
+        return (
+          <WithClock user={user} studentId={id}>
+            <CalendarCard user={user} studentId={id} />
+            {cards}
+          </WithClock>
+        );
+      }}
     />
   );
 }

@@ -99,6 +99,17 @@ export function readChart(saved: unknown): ChartLook {
   };
 }
 
+/** Whether the clock on Home has a face, or only the time in numbers. */
+export const clockLooks = { face: "Clock", numbers: "Numbers" } as const;
+export type ClockLook = keyof typeof clockLooks;
+export const isClockLook = (value: unknown): value is ClockLook =>
+  typeof value === "string" && Object.hasOwn(clockLooks, value);
+
+export function readClock(saved: unknown): ClockLook {
+  const clock = (saved as { clock?: unknown } | null)?.clock;
+  return isClockLook(clock) ? clock : "face";
+}
+
 const STORAGE_KEY = "portal-look";
 
 /** Changes the page's look right away. app/globals.css has the styles. */

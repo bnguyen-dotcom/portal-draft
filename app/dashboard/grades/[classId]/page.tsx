@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { MAX_FILE_MB } from "../../../lib/documents";
 import { today } from "../../../lib/school-calendar";
 import { can, requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
@@ -128,6 +129,7 @@ async function Gradebook({
                       },
                     ]
                   : []),
+                { key: "work", label: "Handed in", type: "number" },
                 { key: "graded", label: "Graded", type: "number" },
               ]}
               rows={assignments.map((work) => {
@@ -140,6 +142,7 @@ async function Gradebook({
                     work.title,
                     work.due_on,
                     ...(item.scale === "percent" ? [work.points] : []),
+                    work.hand_in === "none" ? null : work.handed_in,
                     graded,
                   ],
                   item: (
@@ -153,6 +156,8 @@ async function Gradebook({
                       <span className={mutedClass}>
                         Due {work.due_on} ·{" "}
                         {item.scale === "percent" && `${work.points} points · `}
+                        {work.hand_in !== "none" &&
+                          `${work.handed_in} handed in · `}
                         {graded} of {students.length} graded
                       </span>
                     </>
@@ -172,6 +177,7 @@ async function Gradebook({
                 scale={item.scale}
                 from={period.from_day}
                 to={period.to_day}
+                maxMegabytes={MAX_FILE_MB}
               />
             </details>
           )}

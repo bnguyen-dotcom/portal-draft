@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { query } from "../../../lib/db";
 import { today } from "../../../lib/school-calendar";
+import type { HandIn } from "../../assignments/rules";
 import { earlierFall } from "../../grades/data";
 import {
   calculateGrade,
@@ -10,8 +12,10 @@ import {
 } from "../../grades/rules";
 import DataList from "../../lists/data-list";
 import DataTable from "../../lists/data-table";
+import { linkClass } from "../../grades/styles";
 import Card from "./card";
 import { formatGrade } from "./grades";
+import { tabPath } from "./tab-paths";
 import WhatIf from "./what-if";
 
 type ClassRow = {
@@ -34,6 +38,8 @@ type Work = {
   points: number;
   due_on: string;
   score: Score;
+  hand_in: HandIn;
+  is_handed_in: boolean;
 };
 
 /** Fall until spring starts. `classes` can't be empty. */
@@ -66,7 +72,11 @@ async function loadDashboard(studentId: string) {
     query<Work>(
       `SELECT a.assignment_id, a.class_id, c.course_name, a.term, a.title,
          a.points::float8 AS points, a.due_on,
-         coalesce(s.status, s.score::float8::text, '') AS score
+         coalesce(s.status, s.score::float8::text, '') AS score,
+         a.hand_in, EXISTS (
+           SELECT 1 FROM public.assignment_submissions b
+           WHERE b.assignment_id = a.assignment_id
+             AND b.student_uuid = g.student_uuid) AS is_handed_in
        FROM public.student_classes g
        JOIN public.classes c USING (class_id)
        JOIN public.assignments a USING (class_id)
@@ -90,7 +100,22 @@ const formatDay = (day: string) =>
     timeZone: "UTC",
   }).format(new Date(day));
 
-function TodoList({ items, day }: { items: Work[]; day: string }) {
+/** What to call an assignment that's still on the list. */
+function statusOf({ score, is_handed_in, due_on }: Work, day: string) {
+  if (is_handed_in) return "Handed in";
+  if (score === "missing") return "Missing";
+  return due_on < day ? "Past due" : "Coming up";
+}
+
+function TodoList({
+  items,
+  day,
+  studentId,
+}: {
+  items: Work[];
+  day: string;
+  studentId: string;
+}) {
   return (
     <DataList
       limit={SHOWN}
@@ -108,22 +133,33 @@ function TodoList({ items, day }: { items: Work[]; day: string }) {
           item.title,
           item.course_name,
           item.due_on,
-          item.score === "missing" ? "Missing" : "Coming up",
+          statusOf(item, day),
         ],
         item: (
           <>
             <span className="min-w-0 break-words">
-              <span className="font-medium">{item.title}</span>
+              <Link
+                href={`${tabPath(studentId, "classes")}/${item.assignment_id}`}
+                className={linkClass}
+              >
+                {item.title}
+              </Link>
               <span className="block text-sm text-zinc-600 dark:text-zinc-400">
                 {item.course_name}
               </span>
             </span>
             <span className="shrink-0 text-right text-sm">
-              {item.score === "missing" ? (
+              {item.score === "missing" || item.due_on < day ? (
                 <>
-                  <span className="font-medium text-red-600 dark:text-red-400">
-                    Missing
-                  </span>
+                  {item.is_handed_in ? (
+                    <span className="font-medium">
+                      Handed in, not graded yet
+                    </span>
+                  ) : (
+                    <span className="font-medium text-red-600 dark:text-red-400">
+                      {statusOf(item, day)}
+                    </span>
+                  )}
                   <span className="block text-zinc-600 dark:text-zinc-400">
                     Was due {formatDay(item.due_on)}
                   </span>
@@ -171,10 +207,19 @@ export default async function StudentDashboard({
   const thisTerm = work.filter((item) => item.term === term);
   const missing = thisTerm.filter((item) => item.score === "missing");
   // Next term's work is listed too, once a teacher has added it.
-  const upcoming = work.filter(
-    (item) => item.score === "" && item.due_on >= day,
+  const ungraded = work.filter((item) => item.score === "");
+  const upcoming = ungraded.filter(
+    (item) => item.due_on >= day && !item.is_handed_in,
   );
-  const todo = [...missing, ...upcoming];
+  const overdue = thisTerm.filter(
+    (item) =>
+      item.score === "" &&
+      item.due_on < day &&
+      item.hand_in !== "none" &&
+      !item.is_handed_in,
+  );
+  const handedIn = ungraded.filter((item) => item.is_handed_in);
+  const todo = [...missing, ...overdue, ...upcoming];
   const label = termLabels[term];
 
   return (
@@ -190,12 +235,15 @@ export default async function StudentDashboard({
           >
             {missing.length} missing
           </span>{" "}
-          · {upcoming.length} coming up
+          {overdue.length > 0 && `· ${overdue.length} past due `}·{" "}
+          {upcoming.length} coming up
+          {handedIn.length > 0 &&
+            ` · ${handedIn.length} handed in, not graded yet`}
         </p>
         {todo.length === 0 ? (
           <p>Nothing to do right now.</p>
         ) : (
-          <TodoList items={todo} day={day} />
+          <TodoList items={todo} day={day} studentId={studentId} />
         )}
       </Card>
 

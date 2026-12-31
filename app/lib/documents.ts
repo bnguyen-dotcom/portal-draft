@@ -20,19 +20,23 @@ export function getStorage() {
   return { client, Bucket };
 }
 
-const objectKey = (studentId: string, documentId: string) =>
+/** Where a document on a student's record is kept. */
+export const documentKey = (studentId: string, documentId: string) =>
   `students/${studentId}/${documentId}`;
 
+/** Where an assignment's file is kept: a student's work, or the teacher's. */
+export const assignmentKey = (
+  assignmentId: string,
+  studentId: string | null,
+  fileId: string,
+) => `assignments/${assignmentId}/${studentId ?? "teacher"}/${fileId}`;
+
 /** Lets the browser upload one file straight to S3, within the size limit. */
-export function createUpload(
-  studentId: string,
-  documentId: string,
-  contentType: string,
-) {
+export function createUpload(Key: string, contentType: string) {
   const { client, Bucket } = getStorage();
   return createPresignedPost(client, {
     Bucket,
-    Key: objectKey(studentId, documentId),
+    Key,
     Fields: { "Content-Type": contentType },
     Conditions: [["content-length-range", 1, MAX_FILE_MB * 1024 * 1024]],
     Expires: LINK_SECONDS * 5,
@@ -40,11 +44,9 @@ export function createUpload(
 }
 
 /** Returns the uploaded file's real size and type. Throws if it isn't there. */
-export async function getUploadedFile(studentId: string, documentId: string) {
+export async function getUploadedFile(Key: string) {
   const { client, Bucket } = getStorage();
-  const file = await client.send(
-    new HeadObjectCommand({ Bucket, Key: objectKey(studentId, documentId) }),
-  );
+  const file = await client.send(new HeadObjectCommand({ Bucket, Key }));
   return {
     size: file.ContentLength ?? 0,
     contentType: file.ContentType ?? "application/octet-stream",
@@ -52,11 +54,7 @@ export async function getUploadedFile(studentId: string, documentId: string) {
 }
 
 /** Creates a short-lived download link. */
-export function createDownloadUrl(
-  studentId: string,
-  documentId: string,
-  fileName: string,
-) {
+export function createDownloadUrl(Key: string, fileName: string) {
   const { client, Bucket } = getStorage();
   const encodedName = encodeURIComponent(fileName).replace(
     /['()*]/g,
@@ -66,7 +64,7 @@ export function createDownloadUrl(
     client,
     new GetObjectCommand({
       Bucket,
-      Key: objectKey(studentId, documentId),
+      Key,
       // Always download, so an uploaded web page can't run in the browser.
       ResponseContentDisposition: `attachment; filename*=UTF-8''${encodedName}`,
     }),
@@ -74,9 +72,7 @@ export function createDownloadUrl(
   );
 }
 
-export async function deleteFile(studentId: string, documentId: string) {
+export async function deleteFile(Key: string) {
   const { client, Bucket } = getStorage();
-  await client.send(
-    new DeleteObjectCommand({ Bucket, Key: objectKey(studentId, documentId) }),
-  );
+  await client.send(new DeleteObjectCommand({ Bucket, Key }));
 }

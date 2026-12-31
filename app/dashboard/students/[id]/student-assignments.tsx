@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { query } from "../../../lib/db";
+import { isLate } from "../../assignments/data";
+import type { HandIn } from "../../assignments/rules";
 import {
   formatScore,
   scoreNumber,
@@ -9,7 +12,9 @@ import {
   termLabels,
 } from "../../grades/rules";
 import DataList from "../../lists/data-list";
+import { linkClass } from "../../grades/styles";
 import Card from "./card";
+import { tabPath } from "./tab-paths";
 
 type Work = {
   assignment_id: string;
@@ -21,9 +26,23 @@ type Work = {
   points: number;
   due_on: string;
   score: Score;
+  hand_in: HandIn;
+  /** Null until they hand it in. */
+  is_late: boolean | null;
+  has_materials: boolean;
   /** The day they left the class, if they have. */
   left_on: string | null;
 };
+
+/** Whether it's handed in, or nothing if that isn't done here. */
+const workLabel = ({ hand_in, is_late }: Work) =>
+  is_late !== null
+    ? is_late
+      ? "Handed in late"
+      : "Handed in"
+    : hand_in === "none"
+      ? null
+      : "Not handed in";
 
 /** This year's assignments by class. Check access before rendering it. */
 export default async function StudentAssignments({
@@ -35,15 +54,22 @@ export default async function StudentAssignments({
     `SELECT a.assignment_id, c.class_id, c.course_name, c.grading_scale, a.term,
        a.title, a.points::float8 AS points, a.due_on,
        coalesce(s.status, s.score::float8::text, '') AS score,
-       g.left_on
+       g.left_on, a.hand_in, ${isLate} AS is_late,
+       (a.instructions <> '' OR a.links <> '[]' OR EXISTS (
+         SELECT 1 FROM public.assignment_files f
+         WHERE f.assignment_id = a.assignment_id AND f.student_uuid IS NULL
+       )) AS has_materials
      FROM public.student_classes g
      JOIN public.classes c USING (class_id)
      JOIN public.assignments a USING (class_id)
      LEFT JOIN public.assignment_scores s
        ON s.assignment_id = a.assignment_id AND s.student_uuid = g.student_uuid
+     LEFT JOIN public.assignment_submissions b
+       ON b.assignment_id = a.assignment_id AND b.student_uuid = g.student_uuid
      WHERE g.student_uuid = $1
-       -- From a class they've left, only the work that was graded.
-       AND (g.left_on IS NULL OR s.assignment_id IS NOT NULL)
+       -- From a class they've left, only the work that was graded or handed in.
+       AND (g.left_on IS NULL OR s.assignment_id IS NOT NULL
+         OR b.assignment_id IS NOT NULL)
        AND c.school_year = (SELECT max(school_year) FROM public.classes)
      ORDER BY g.left_on DESC NULLS FIRST, c.period, c.class_id, a.due_on DESC, a.assignment_id DESC`,
     [studentId],
@@ -94,6 +120,7 @@ export default async function StudentAssignments({
                     { key: "due", label: "Due", type: "date" },
                     { key: "score", label: "Score", type: "number" },
                     { key: "status", label: "Status", pick: true },
+                    { key: "work", label: "Handed in", pick: true },
                   ]}
                   rows={work.map((item) => ({
                     id: item.assignment_id,
@@ -103,13 +130,21 @@ export default async function StudentAssignments({
                       item.due_on,
                       scoreNumber(item.score),
                       scoreStatus(item.score),
+                      workLabel(item),
                     ],
                     item: (
                       <>
                         <span className="min-w-0 break-words">
-                          {item.title}
+                          <Link
+                            href={`${tabPath(studentId, "classes")}/${item.assignment_id}`}
+                            className={linkClass}
+                          >
+                            {item.title}
+                          </Link>
                           <span className="block text-zinc-600 dark:text-zinc-400">
                             {termLabels[item.term]} · Due {item.due_on}
+                            {item.is_late !== null && ` · ${workLabel(item)}`}
+                            {item.has_materials && " · Has links or files"}
                           </span>
                         </span>
                         <span

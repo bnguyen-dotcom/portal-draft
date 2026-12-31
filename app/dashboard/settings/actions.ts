@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { isHex } from "../../lib/color";
 import { query } from "../../lib/db";
 import {
+  type ClockLook,
+  isClockLook,
   isTabsPlace,
   lookOptions,
   lookParts,
@@ -87,6 +89,27 @@ export async function saveChart(chart: ChartLook): Promise<void> {
     // The chart still looks right for now, so there's nothing to tell them.
     console.error(
       "Saving the chart's look failed:",
+      (error as { code?: string }).code ?? "no error code",
+    );
+  }
+}
+
+/** Saves whether the signed-in person's own clock has a face. */
+export async function saveClock(clock: ClockLook): Promise<void> {
+  const user = await getUser();
+  if (!user) redirect("/");
+  if (!isClockLook(clock)) return;
+  try {
+    await query(
+      `UPDATE public.portal_users
+       SET look = look || jsonb_build_object('clock', $2::text)
+       WHERE user_id = $1`,
+      [user.id, clock],
+    );
+  } catch (error) {
+    // The clock still looks right for now, so there's nothing to tell them.
+    console.error(
+      "Saving the clock's look failed:",
       (error as { code?: string }).code ?? "no error code",
     );
   }

@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { MAX_FILE_MB } from "../../../../../lib/documents";
 import { can, requireUser } from "../../../../../lib/session";
 import { NoAccess } from "../../../../allowed";
+import { loadMaterials, loadSubmissions } from "../../../../assignments/data";
+import Materials from "../../../../assignments/materials";
 import {
   canPlan,
   loadAssignment,
@@ -44,8 +47,13 @@ async function Scores({
   if (assignment === undefined) return <LoadError />;
   if (assignment === null) notFound();
   const { term } = assignment;
-  const book = await loadGradebook(user, classId, term).catch(failed);
-  if (!book) return <LoadError />;
+  const loaded = await Promise.all([
+    loadGradebook(user, classId, term),
+    loadMaterials(assignmentId),
+    loadSubmissions(assignmentId),
+  ]).catch(failed);
+  if (!loaded) return <LoadError />;
+  const [book, files, submissions] = loaded;
 
   const canEdit = item.canEnter && termState(item, term) === "open";
   const period = periodFor(item, term);
@@ -66,15 +74,29 @@ async function Scores({
         · {describeClass(item)}
       </p>
       <TermNote item={item} term={term} />
+      {(assignment.instructions ||
+        assignment.links.length > 0 ||
+        files.length > 0) && (
+        <section className={`mb-6 p-5 ${boxClass}`}>
+          <h2 className="mb-3 text-lg font-semibold">What students see</h2>
+          <Materials
+            instructions={assignment.instructions}
+            links={assignment.links}
+            files={files}
+          />
+        </section>
+      )}
       <ScoresForm
         assignmentId={assignmentId}
         scale={item.scale}
         points={assignment.points}
         canEdit={canEdit}
+        showsWork={assignment.hand_in !== "none" || submissions.size > 0}
         students={book.students.map(({ id, name, scores }) => ({
           id,
           name,
           value: scores[assignmentId] ?? "",
+          work: submissions.get(id),
         }))}
       />
       {canPlan(item, term) && period && (
@@ -88,7 +110,9 @@ async function Scores({
             scale={item.scale}
             from={period.from_day}
             to={period.to_day}
+            maxMegabytes={MAX_FILE_MB}
             assignment={assignment}
+            files={files}
           />
           <DeleteAssignment
             classId={classId}

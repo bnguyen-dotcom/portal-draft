@@ -136,7 +136,9 @@ async function loadWork(user: User, studentId?: string): Promise<Work[]> {
     `WITH work AS (
        SELECT a.due_on, a.title, a.assignment_id, c.course_name, c.period,
          s.id AS student_id, coalesce(s.preferred_name, s.first_name) AS name,
-         r.assignment_id IS NOT NULL AND r.status IS DISTINCT FROM 'missing'
+         (r.assignment_id IS NOT NULL AND r.status IS DISTINCT FROM 'missing')
+           OR EXISTS (SELECT 1 FROM public.assignment_submissions b
+             WHERE b.assignment_id = a.assignment_id AND b.student_uuid = s.id)
            AS done
        FROM public.students s
        JOIN public.student_classes g ON g.student_uuid = s.id

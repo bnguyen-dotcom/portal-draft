@@ -1,6 +1,8 @@
 "use client";
 
 import { submitTo } from "../../../../../submit-form";
+import type { Submission } from "../../../../assignments/data";
+import FileLinks from "../../../../assignments/file-links";
 import DataList from "../../../../lists/data-list";
 import { SaveMessage } from "../../../../users/access-fields";
 import { saveScores } from "../../../actions";
@@ -14,9 +16,39 @@ import {
 import { boxClass, inputClass, primaryClass } from "../../../styles";
 import { useEdits } from "../../use-edits";
 
-type Row = { id: string; name: string; value: Score };
+type Row = {
+  id: string;
+  name: string;
+  value: Score;
+  /** What they handed in, if they have. */
+  work?: Submission;
+};
 
 const isWord = (value: string) => value === "missing" || value === "excused";
+
+function Work({ work }: { work?: Submission }) {
+  if (!work) {
+    return (
+      <span className="block text-sm text-zinc-600 dark:text-zinc-400">
+        Not handed in
+      </span>
+    );
+  }
+  return (
+    <div className="text-sm">
+      <p>
+        {work.files.length > 0 ? "Handed in" : "Marked done"} {work.submitted}
+        {work.is_late && (
+          <span className="font-medium text-red-600 dark:text-red-400">
+            {" "}
+            · Late
+          </span>
+        )}
+      </p>
+      <FileLinks files={work.files} />
+    </div>
+  );
+}
 
 /** Everyone's score on one assignment, which the teacher can change. */
 export default function ScoresForm({
@@ -24,12 +56,15 @@ export default function ScoresForm({
   scale,
   points,
   canEdit,
+  showsWork,
   students,
 }: {
   assignmentId: string;
   scale: Scale;
   points: number;
   canEdit: boolean;
+  /** Whether students hand this one in here. */
+  showsWork: boolean;
   students: Row[];
 }) {
   const { edits, edit, count, state, action, isPending } = useEdits(
@@ -53,18 +88,29 @@ export default function ScoresForm({
               { key: "name", label: "Student" },
               { key: "score", label: "Score", type: "number" },
               { key: "status", label: "Status", pick: true },
+              ...(showsWork
+                ? [{ key: "work", label: "Handed in", pick: true }]
+                : []),
             ]}
-            rows={students.map(({ id, name, value: saved }) => {
+            rows={students.map(({ id, name, value: saved, work }) => {
               const value = edits[id] ?? saved;
               return {
                 id,
                 // By the saved score, so a row doesn't jump while they type.
-                values: [name, scoreNumber(saved), scoreStatus(saved)],
+                values: [
+                  name,
+                  scoreNumber(saved),
+                  scoreStatus(saved),
+                  ...(showsWork
+                    ? [!work ? "Not yet" : work.is_late ? "Late" : "On time"]
+                    : []),
+                ],
                 item: (
                   <>
-                    <span className="min-w-0 font-medium break-words">
-                      {name}
-                    </span>
+                    <div className="min-w-0 break-words">
+                      <span className="font-medium">{name}</span>
+                      {showsWork && <Work work={work} />}
+                    </div>
                     {!canEdit ? (
                       <span
                         className={

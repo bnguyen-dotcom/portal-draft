@@ -20,7 +20,7 @@ export default function DeleteAssignment({
   function handleClick() {
     if (
       !window.confirm(
-        "Delete this assignment and everyone's scores on it? The scores stay in each student's grade history.",
+        "Delete this assignment, everyone's scores on it, and all the work students handed in? The scores stay in each student's grade history, but the files can't be brought back.",
       )
     ) {
       return;

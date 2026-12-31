@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { type ClockLook, clockLooks } from "../../lib/look";
 import { daysBetween, formatDay, formatTime } from "../calendar/days";
+import { mutedClass, secondaryClass } from "../grades/styles";
+import { saveClock } from "../settings/actions";
 import ClockFace from "./clock-face";
 import {
   bellsOn,
@@ -77,9 +80,6 @@ function describeNext({ next }: Status, { day }: Moment) {
 const trackName = ({ name, detail }: Track) =>
   [name, detail].filter(Boolean).join(" · ");
 
-const buttonClass =
-  "h-10 cursor-pointer rounded-lg bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-60";
-
 /** The other timetables, each with its own countdown. Picks the main one. */
 function Others({
   tracks,
@@ -95,7 +95,7 @@ function Others({
   onPick: (id: string) => void;
 }) {
   return (
-    <ul className="mt-6 grid gap-2 border-t border-white/25 pt-5 sm:grid-cols-2 lg:grid-cols-3">
+    <ul className="mt-5 grid gap-1 border-t border-zinc-200 pt-4 @lg:grid-cols-2 dark:border-zinc-800">
       {tracks.map((track) => {
         const status = statusAt(track, data, moment.day, moment.seconds);
         const count = countdown(status, moment);
@@ -105,11 +105,13 @@ function Others({
               type="button"
               aria-pressed={track.id === current.id}
               onClick={() => onPick(track.id)}
-              className="h-full w-full cursor-pointer rounded-lg border border-white/25 px-3 py-2 text-left text-sm hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white aria-pressed:border-white aria-pressed:bg-white/15"
+              className="h-full w-full cursor-pointer rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 aria-pressed:bg-blue-600 aria-pressed:text-white dark:hover:bg-zinc-900 dark:aria-pressed:bg-blue-600"
             >
-              <span className="block text-white/85">{trackName(track)}</span>
+              <span className="block text-xs opacity-80">
+                {trackName(track)}
+              </span>
               <span className="flex flex-wrap justify-between gap-x-3">
-                <span className="font-semibold">
+                <span className="font-medium">
                   {hasTimes(track) ? status.title : "No times yet"}
                 </span>
                 {hasTimes(track) && count && (
@@ -127,9 +129,16 @@ function Others({
 }
 
 /** A clock with what's on now, a countdown to the next bell, and a demo. */
-export default function BellClock({ data }: { data: ClockData }) {
+export default function BellClock({
+  data,
+  savedLook,
+}: {
+  data: ClockData;
+  savedLook: ClockLook;
+}) {
   const { tracks, schoolDays } = data;
   const now = useNow();
+  const [look, setLook] = useState(savedLook);
   const [picked, setPicked] = useState<string | null>(null);
   /** Minutes from midnight in the demo, or null to show the real time. */
   const [demo, setDemo] = useState<number | null>(null);
@@ -168,43 +177,82 @@ export default function BellClock({ data }: { data: ClockData }) {
   const moment = isDemo
     ? { day: demoDay, seconds: Math.min(Math.max(demo, from), to) * 60 }
     : real;
-  const boxClass =
-    "mt-6 rounded-xl bg-blue-700 p-5 text-white sm:p-6 dark:bg-blue-900";
   // The server can't know the time in the browser, so it leaves the space.
-  if (!moment) {
-    return (
-      <section aria-label="School clock" className={`min-h-64 ${boxClass}`}>
-        Loading clock…
-      </section>
-    );
-  }
+  if (!moment) return <p className="lg:min-h-96">Loading clock…</p>;
 
   const status = statusAt(current, data, moment.day, moment.seconds);
   const count = countdown(status, moment);
   const isSet = hasTimes(current);
   const time = formatTime(Math.floor(moment.seconds / 60));
+  const passed = status.now
+    ? ((moment.seconds - status.now.start) /
+        (status.now.end - status.now.start)) *
+      100
+    : 0;
   const isAtEnd = isDemo && demo >= to;
   const nextBell = isDemo ? bells.find((minutes) => minutes > demo) : undefined;
 
   return (
-    <section aria-label="School clock" className={boxClass}>
-      <div className="flex flex-col items-center gap-6 sm:flex-row sm:gap-8">
-        <div className="w-44 shrink-0 sm:w-52">
-          <ClockFace seconds={moment.seconds} label={`It's ${time}`} />
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Clock</h2>
+        <div
+          role="group"
+          aria-label="Clock style"
+          className="flex rounded-lg border border-zinc-300 p-0.5 dark:border-zinc-700"
+        >
+          {(Object.keys(clockLooks) as ClockLook[]).map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={look === name}
+              onClick={() => {
+                setLook(name);
+                saveClock(name).catch(() => {});
+              }}
+              className={`h-7 cursor-pointer rounded-md px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                look === name
+                  ? "bg-blue-600 text-white"
+                  : "hover:bg-zinc-100 dark:hover:bg-zinc-900"
+              }`}
+            >
+              {clockLooks[name]}
+            </button>
+          ))}
         </div>
-        <div className="w-full min-w-0 flex-1">
-          <p className="font-semibold">
-            {time}
-            {isDemo &&
-              `, demo of ${formatDay(moment.day, { weekday: "long", month: "long", day: "numeric" })}`}
-          </p>
-          {tracks.length > 1 && (
-            <p className="text-white/85">{trackName(current)}</p>
+      </div>
+
+      <div className="flex flex-col gap-4 @lg:flex-row @lg:items-center @lg:gap-8">
+        {look === "face" && (
+          <div className="mx-auto w-44 shrink-0 @lg:mx-0">
+            <ClockFace seconds={moment.seconds} label={`It's ${time}`} />
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          {look === "face" ? (
+            <p className="text-sm font-medium tabular-nums">{time}</p>
+          ) : (
+            <p className="text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums">
+              {time}
+            </p>
           )}
-          <p className="text-4xl font-bold break-words sm:text-5xl">
+          {isDemo && (
+            <p className={mutedClass}>
+              Demo of{" "}
+              {formatDay(moment.day, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              })}
+            </p>
+          )}
+          {tracks.length > 1 && (
+            <p className={`mt-2 ${mutedClass}`}>{trackName(current)}</p>
+          )}
+          <p className="mt-1 text-2xl font-semibold break-words">
             {isSet ? status.title : "No times yet"}
           </p>
-          <p className="mt-1 text-lg">
+          <p className={mutedClass}>
             {isSet
               ? status.detail
               : "The school hasn't entered this schedule's times."}
@@ -215,50 +263,36 @@ export default function BellClock({ data }: { data: ClockData }) {
               aria-label="How much of this has passed"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(
-                ((moment.seconds - status.now.start) /
-                  (status.now.end - status.now.start)) *
-                  100,
-              )}
-              className="mt-3 h-3 overflow-hidden rounded-full bg-white/25"
+              aria-valuenow={Math.round(passed)}
+              className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
             >
               <div
-                className="h-full bg-[#ffcf33]"
-                style={{
-                  width: `${((moment.seconds - status.now.start) / (status.now.end - status.now.start)) * 100}%`,
-                }}
+                className="h-full bg-blue-600"
+                style={{ width: `${passed}%` }}
               />
             </div>
           )}
           {isSet && count && (
-            <p className="mt-2 text-2xl font-semibold tabular-nums">
+            <p className="mt-2 text-xl font-semibold tabular-nums">
               {formatCountdown(count.left)}{" "}
-              <span className="text-base font-normal">{count.words}</span>
+              <span className="text-sm font-normal">{count.words}</span>
             </p>
           )}
           {isSet && (
-            <p className="mt-1 text-white/90">{describeNext(status, moment)}</p>
+            <p className={`mt-1 ${mutedClass}`}>
+              {describeNext(status, moment)}
+            </p>
           )}
         </div>
       </div>
 
-      {tracks.length > 1 && (
-        <Others
-          tracks={tracks}
-          current={current}
-          data={data}
-          moment={moment}
-          onPick={setPicked}
-        />
-      )}
-
       {demoDay && (
-        <div className="mt-5 flex flex-wrap items-center gap-3">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           {!isDemo ? (
             <button
               type="button"
               onClick={() => setDemo(bells[0])}
-              className={buttonClass}
+              className={secondaryClass}
             >
               Try a demo day
             </button>
@@ -275,7 +309,7 @@ export default function BellClock({ data }: { data: ClockData }) {
                   setIsPlaying(false);
                   setDemo(Number(event.target.value));
                 }}
-                className="w-full accent-[#ffcf33]"
+                className="w-full accent-blue-600"
               />
               <button
                 type="button"
@@ -283,7 +317,7 @@ export default function BellClock({ data }: { data: ClockData }) {
                   if (isAtEnd) setDemo(from);
                   setIsPlaying(isAtEnd || !isPlaying);
                 }}
-                className={buttonClass}
+                className={secondaryClass}
               >
                 {isPlaying && !isAtEnd ? "Pause" : "Play the day"}
               </button>
@@ -294,7 +328,7 @@ export default function BellClock({ data }: { data: ClockData }) {
                   setIsPlaying(false);
                   if (nextBell !== undefined) setDemo(nextBell);
                 }}
-                className={buttonClass}
+                className={secondaryClass}
               >
                 Skip to next bell
               </button>
@@ -304,7 +338,7 @@ export default function BellClock({ data }: { data: ClockData }) {
                   setIsPlaying(false);
                   setDemo(null);
                 }}
-                className={buttonClass}
+                className={secondaryClass}
               >
                 Use real time
               </button>
@@ -312,6 +346,16 @@ export default function BellClock({ data }: { data: ClockData }) {
           )}
         </div>
       )}
-    </section>
+
+      {tracks.length > 1 && (
+        <Others
+          tracks={tracks}
+          current={current}
+          data={data}
+          moment={moment}
+          onPick={setPicked}
+        />
+      )}
+    </>
   );
 }
