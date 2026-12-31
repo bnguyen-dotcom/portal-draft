@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { canSeeSchedules, visibleSchools } from "../../../lib/access";
+import { hasPeriods } from "../../../lib/attendance-kinds";
 import { query } from "../../../lib/db";
 import { can, requireUser, type User } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
@@ -12,13 +13,19 @@ import { linkClass, mutedClass } from "../../grades/styles";
 import { canChangeTimes } from "../../schedules/access";
 import { compareGrades } from "../../student-filters";
 import { listHref, loadStudents, StudentTable } from "../../student-list";
+import { type BellRow, gradesBetween } from "../bell-rows";
+import RowTimes from "../row-times";
 import { formatGrades } from "../format-grades";
 
 export const metadata: Metadata = {
   title: "School | Portal",
 };
 
-type School = Bells & Record<"school_id" | "school_name" | "district_name", string> &
+type School = Bells & {
+  bell_source: "simple" | "rows";
+  period_rows: BellRow[];
+  day_rows: BellRow[];
+} & Record<"school_id" | "school_name" | "district_name", string> &
   Record<
     | "school_level"
     | "lowest_grade"
@@ -59,12 +66,37 @@ async function loadSchool(user: User, id: string) {
 /** When a school's periods meet. Everyone's calendar follows it. */
 function ClassTimes({ school, canEdit }: { school: School; canEdit: boolean }) {
   const isDaily = school.bell_schedule === "daily";
+  // Elementary classes last all day, so they have no periods.
+  const grades = gradesBetween(school.lowest_grade, school.highest_grade);
+  const withPeriods = grades.some(hasPeriods);
+  const hasElementary = !grades.every(hasPeriods);
+  const usesRows = school.bell_source === "rows";
   return (
     <section className="mt-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
       <h2 className="mb-1 text-lg font-semibold">Class times</h2>
-      <p className={mutedClass}>
-        {`${isDaily ? "Every period meets every day" : "Odd and even periods take turns, one school day each"}, from ${formatClock(school.first_class_at)}, for ${school.class_minutes} minutes each.`}
-      </p>
+      {hasElementary &&
+        (school.day_rows.length > 0 ? (
+          <div className="mt-2 mb-4">
+            {withPeriods && (
+              <p className="mb-2 text-sm font-semibold">Elementary grades</p>
+            )}
+            <RowTimes rows={school.day_rows} />
+          </div>
+        ) : (
+          <p className={mutedClass}>
+            The elementary grades&apos; daily schedule isn&apos;t set yet.
+          </p>
+        ))}
+      {withPeriods && usesRows && (
+        <div className="mt-2">
+          <RowTimes rows={school.period_rows} schedule={school.bell_schedule} />
+        </div>
+      )}
+      {withPeriods && !usesRows && (
+        <p className={mutedClass}>
+          {`${isDaily ? "Every period meets every day" : "Odd and even periods take turns, one school day each"}, from ${formatClock(school.first_class_at)}, for ${school.class_minutes} minutes each.`}
+        </p>
+      )}
       {canEdit && (
         <Link
           href="/dashboard/schedules/times"
@@ -155,10 +187,10 @@ async function SchoolDetails({
           </section>
         )}
       </div>
-      {/* Elementary classes last all day, so they have no periods. */}
-      {!(Number(school.highest_grade) <= 5) && (
-        <ClassTimes school={school} canEdit={canSeeSchedules(user) && canChangeTimes(user)} />
-      )}
+      <ClassTimes
+        school={school}
+        canEdit={canSeeSchedules(user) && canChangeTimes(user)}
+      />
       {can(user, "students") && (
         <section className="mt-10">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">

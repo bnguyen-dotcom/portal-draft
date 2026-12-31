@@ -237,8 +237,11 @@ export type Bells = {
 };
 
 /** Whether a period meets on the school year's nth day (from 0). */
-export const meets = (bells: Bells, period: number, index: number) =>
-  bells.bell_schedule === "daily" || period % 2 !== index % 2;
+export const meets = (
+  bells: Pick<Bells, "bell_schedule">,
+  period: number,
+  index: number,
+) => bells.bell_schedule === "daily" || period % 2 !== index % 2;
 
 export function formatTime(minutes: number) {
   const hour = Math.floor(minutes / 60) % 24;
@@ -251,15 +254,20 @@ export function formatClock(time: string) {
   return formatTime(hour * 60 + minute);
 }
 
-/** When a period starts and ends, allowing for lunch. */
-export function periodTime(bells: Bells, period: number) {
+/** When a period starts, in minutes, allowing for lunch. */
+export function periodStart(bells: Bells, period: number) {
   const isDaily = bells.bell_schedule === "daily";
   const slot = isDaily ? period - 1 : Math.floor((period - 1) / 2);
   const [hour, minute] = bells.first_class_at.split(":").map(Number);
-  const start =
+  return (
     hour * 60 +
     minute +
     slot * (bells.class_minutes + bells.passing_minutes) +
-    (slot >= bells.lunch_after ? bells.lunch_minutes : 0);
+    (slot >= bells.lunch_after ? bells.lunch_minutes : 0)
+  );
+}
+
+export function periodTime(bells: Bells, period: number) {
+  const start = periodStart(bells, period);
   return `${formatTime(start)} – ${formatTime(start + bells.class_minutes)}`;
 }

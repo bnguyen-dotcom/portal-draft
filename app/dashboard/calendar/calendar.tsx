@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
+import { type BellRow, isFor, rowName, rowTime } from "../schools/bell-rows";
 import Announcements from "./announcements";
 import type { CalendarData, ScheduledClass } from "./data";
 import {
@@ -12,6 +13,7 @@ import {
   formatDay,
   listEvents,
   meets,
+  periodStart,
   periodTime,
   weekdayOf,
 } from "./days";
@@ -60,6 +62,48 @@ function classesOn(
   return [...meetings.values()];
 }
 
+const toMinutes = (time: string) =>
+  Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+const isForClass = (row: BellRow, { grades }: ScheduledClass) =>
+  grades.length === 0 || grades.some((grade) => isFor(row, grade));
+
+/** Lunch, recess and so on, for the grades in these classes. */
+const breaksFor = (classes: ScheduledClass[]) =>
+  (classes[0].rows ?? []).filter(
+    (row) =>
+      row.period === null && classes.some((item) => isForClass(row, item)),
+  );
+
+/** Classes in the order they meet, with lunch and breaks between them. */
+function timetable(classes: ScheduledClass[]) {
+  const meetings = classes.map((item) => {
+    if (!item.rows) {
+      const start = periodStart(item, item.period!);
+      return { item, name: "", start, time: periodTime(item, item.period!) };
+    }
+    const row = item.rows.find(
+      ({ period, ...rest }) =>
+        period === item.period && isForClass({ period, ...rest }, item),
+    );
+    return {
+      item,
+      name: "",
+      start: row ? toMinutes(row.start) : Infinity,
+      time: row ? rowTime(row) : "Time not set",
+    };
+  });
+  const breaks = breaksFor(classes).map((row) => ({
+    item: null,
+    name: rowName(row),
+    start: toMinutes(row.start),
+    time: rowTime(row),
+  }));
+  return [...meetings, ...breaks].sort((a, b) =>
+    a.start === b.start ? 0 : a.start - b.start,
+  );
+}
+
 const rotation = (index: number) => (index % 2 === 0 ? "Odd day" : "Even day");
 
 function Classes({
@@ -77,13 +121,27 @@ function Classes({
       <div key={`${student} ${allDay}`} className="mt-3">
         {showNames && <h4 className="font-semibold">{student}</h4>}
         {allDay ? (
-          <p className="text-sm">
-            <span className="font-medium">All day</span> · {first.detail}
-            {first.room && ` · Room ${first.room}`}
-            <span className="block text-zinc-600 dark:text-zinc-400">
-              {classes.map((item) => item.course_name).join(", ")}
-            </span>
-          </p>
+          <>
+            <p className="text-sm">
+              <span className="font-medium">All day</span> · {first.detail}
+              {first.room && ` · Room ${first.room}`}
+              <span className="block text-zinc-600 dark:text-zinc-400">
+                {classes.map((item) => item.course_name).join(", ")}
+              </span>
+            </p>
+            {breaksFor(classes).length > 0 && (
+              <ul className="mt-2 divide-y divide-zinc-100 text-sm dark:divide-zinc-900">
+                {breaksFor(classes).map((row, position) => (
+                  <li key={position} className="flex flex-wrap gap-x-4 py-1.5">
+                    <span className="w-40 text-zinc-600 dark:text-zinc-400">
+                      {rowTime(row)}
+                    </span>
+                    <span className="min-w-40 flex-1">{rowName(row)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         ) : (
           <>
             {first.bell_schedule === "odd_even" && (
@@ -92,22 +150,23 @@ function Classes({
               </p>
             )}
             <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-900">
-              {classes.map((item) => (
-                <li
-                  key={item.class_id}
-                  className="flex flex-wrap gap-x-4 py-1.5"
-                >
+              {timetable(classes).map(({ item, name, time }, position) => (
+                <li key={position} className="flex flex-wrap gap-x-4 py-1.5">
                   <span className="w-40 text-zinc-600 dark:text-zinc-400">
-                    {periodTime(item, item.period!)}
+                    {time}
                   </span>
-                  <span className="min-w-40 flex-1">
-                    <span className="font-medium">{item.course_name}</span>
-                    <span className="block text-zinc-600 dark:text-zinc-400">
-                      Period {item.period} · {item.detail}
-                      {item.room &&
-                        ` · ${/^\d/.test(item.room) ? "Room " : ""}${item.room}`}
+                  {item ? (
+                    <span className="min-w-40 flex-1">
+                      <span className="font-medium">{item.course_name}</span>
+                      <span className="block text-zinc-600 dark:text-zinc-400">
+                        Period {item.period} · {item.detail}
+                        {item.room &&
+                          ` · ${/^\d/.test(item.room) ? "Room " : ""}${item.room}`}
+                      </span>
                     </span>
-                  </span>
+                  ) : (
+                    <span className="min-w-40 flex-1">{name}</span>
+                  )}
                 </li>
               ))}
             </ul>

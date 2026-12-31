@@ -3,6 +3,7 @@ import { query } from "../../lib/db";
 import { isFamily } from "../../lib/permissions";
 import { today } from "../../lib/school-calendar";
 import { can, type User } from "../../lib/session";
+import type { BellRow } from "../schools/bell-rows";
 import type { Notice } from "./notice";
 import {
   type Bells,
@@ -20,6 +21,10 @@ export type ScheduledClass = Bells & {
   room: string | null;
   /** Who teaches it, for families, or the school, for teachers. */
   detail: string;
+  /** The day's times, if they were entered row by row. */
+  rows: BellRow[] | null;
+  /** The student's grade, or the grades in a teacher's class. */
+  grades: string[];
   /** Whose class it is, if there can be more than one child. */
   student: string;
 };
@@ -43,6 +48,8 @@ export type CalendarData = {
 
 const bells = `sc.bell_schedule, sc.first_class_at::text, sc.class_minutes,
   sc.passing_minutes, sc.lunch_minutes, sc.lunch_after`;
+const rowTimes = `CASE WHEN c.period IS NULL THEN sc.day_rows
+  WHEN sc.bell_source = 'rows' THEN sc.period_rows END AS rows`;
 
 async function loadClasses(user: User, studentId?: string) {
   if (!can(user, "grades")) return [];
@@ -50,7 +57,13 @@ async function loadClasses(user: User, studentId?: string) {
   if (scope.type === "classes") {
     const { rows } = await query<ScheduledClass>(
       `SELECT c.class_id, c.school_year, c.course_name, c.period, c.room,
-         sc.school_name AS detail, '' AS student, ${bells}
+         sc.school_name AS detail, '' AS student, ${bells}, ${rowTimes},
+         ARRAY(
+           SELECT DISTINCT e.grade_level FROM public.student_classes g
+           JOIN public.enrollments e ON e.student_uuid = g.student_uuid
+             AND e.school_id = c.school_id AND e.school_year = c.school_year
+           WHERE g.class_id = c.class_id AND g.left_on IS NULL
+         ) AS grades
        FROM public.classes c JOIN public.schools sc USING (school_id)
        WHERE c.teacher_id = ANY ($1::uuid[])
          AND c.school_year = (SELECT max(school_year) FROM public.classes)
@@ -64,7 +77,12 @@ async function loadClasses(user: User, studentId?: string) {
   const { rows } = await query<ScheduledClass>(
     `SELECT c.class_id, c.school_year, c.course_name, c.period, c.room,
        t.first_name || ' ' || t.last_name AS detail,
-       coalesce(s.preferred_name, s.first_name) AS student, ${bells}
+       coalesce(s.preferred_name, s.first_name) AS student, ${bells}, ${rowTimes},
+       ARRAY(
+         SELECT e.grade_level FROM public.enrollments e
+         WHERE e.student_uuid = s.id
+         ORDER BY e.entry_date DESC, e.enrollment_id LIMIT 1
+       ) AS grades
      FROM public.students s
      JOIN public.student_classes g ON g.student_uuid = s.id
      JOIN public.classes c USING (class_id)
