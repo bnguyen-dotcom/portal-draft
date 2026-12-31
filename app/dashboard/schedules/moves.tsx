@@ -2,6 +2,7 @@ import Link from "next/link";
 import { query } from "../../lib/db";
 import type { User } from "../../lib/session";
 import { boxClass, linkClass, mutedClass } from "../grades/styles";
+import DataList from "../lists/data-list";
 import { studentPath } from "../students/[id]/student-tabs";
 import { failed } from "./parts";
 
@@ -64,9 +65,10 @@ export default async function Moves({
   user,
   ...of
 }: { user: User } & ({ schoolId: string } | { studentId: string })) {
-  const moves = await ("schoolId" in of
-    ? loadMoves("school_id", of.schoolId)
-    : loadMoves("student_uuid", of.studentId)
+  const moves = await (
+    "schoolId" in of
+      ? loadMoves("school_id", of.schoolId)
+      : loadMoves("student_uuid", of.studentId)
   ).catch(failed);
   return (
     <section className={`mt-6 p-5 ${boxClass}`}>
@@ -78,30 +80,51 @@ export default async function Moves({
       ) : moves.length === 0 ? (
         <p>No moves yet.</p>
       ) : (
-        <ul className="divide-y divide-zinc-100 dark:divide-zinc-900">
-          {moves.map((move) => (
-            <li key={move.move_id} className="py-2">
-              {"schoolId" in of && (
-                <>
-                  <Link
-                    href={studentPath(user, move.student_uuid)}
-                    className={linkClass}
-                  >
-                    {move.student}
-                  </Link>{" "}
-                </>
-              )}
-              <span className="text-sm first-letter:capitalize">
-                {describe(move)}
-              </span>
-              <span className={`block break-words ${mutedClass}`}>
-                {[move.moved_on, `by ${move.moved_by}`, move.reason]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <DataList
+          className="divide-y divide-zinc-100 dark:divide-zinc-900"
+          itemClassName="py-2"
+          columns={[
+            ...("schoolId" in of ? [{ key: "student", label: "Student" }] : []),
+            { key: "move", label: "Move" },
+            { key: "period", label: "Period", type: "number", pick: true },
+            { key: "date", label: "Date", type: "date" },
+            { key: "by", label: "Moved by", pick: true },
+            { key: "reason", label: "Reason" },
+          ]}
+          rows={moves.map((move) => ({
+            id: move.move_id,
+            values: [
+              ...("schoolId" in of ? [move.student] : []),
+              describe(move),
+              move.period,
+              move.moved_on,
+              move.moved_by,
+              move.reason,
+            ],
+            item: (
+              <>
+                {"schoolId" in of && (
+                  <>
+                    <Link
+                      href={studentPath(user, move.student_uuid)}
+                      className={linkClass}
+                    >
+                      {move.student}
+                    </Link>{" "}
+                  </>
+                )}
+                <span className="text-sm first-letter:capitalize">
+                  {describe(move)}
+                </span>
+                <span className={`block break-words ${mutedClass}`}>
+                  {[move.moved_on, `by ${move.moved_by}`, move.reason]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </>
+            ),
+          }))}
+        />
       )}
     </section>
   );

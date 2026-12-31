@@ -1,6 +1,19 @@
 "use client";
 
-import { type ReactNode, useRef, useState, useTransition } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { contrast } from "../../lib/color";
+import type { ChartLook } from "../../lib/look";
+import { secondaryClass } from "../grades/styles";
+import DataTable from "../lists/data-table";
+import { saveChart } from "../settings/actions";
+import CustomColor from "../settings/custom-color";
 import { loadChart } from "./actions";
 import type { ChartTeacher } from "./chart-data";
 import {
@@ -34,6 +47,17 @@ const colors = {
   Red: "[--series:#ec4647] dark:[--series:#eb6263]",
 };
 type Color = keyof typeof colors;
+const isColor = (name: string): name is Color => Object.hasOwn(colors, name);
+
+/** A warning for colors that nearly match the background. */
+function describeContrast(hex: string) {
+  if (contrast(hex, "#ffffff") < 2) {
+    return "This is hard to see on a light background.";
+  }
+  if (contrast(hex, "#09090b") < 2) {
+    return "This is hard to see on a dark background.";
+  }
+}
 
 const controlClass =
   "h-10 w-full min-w-0 rounded-lg border border-zinc-400 bg-white px-2 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 disabled:opacity-60 dark:border-zinc-600 dark:bg-zinc-950 dark:scheme-dark";
@@ -97,6 +121,7 @@ function toPoints(rows: ChartRow[], groupBy: Grouping, name: MeasureName) {
 }
 
 type Props = {
+  look: ChartLook;
   initialQuery: ChartQuery;
   initialResult: ChartResult;
   schools: { school_id: string; school_name: string }[];
@@ -109,6 +134,7 @@ type Props = {
 };
 
 export default function AttendanceChart({
+  look: savedLook,
   initialQuery,
   initialResult,
   schools,
@@ -124,11 +150,24 @@ export default function AttendanceChart({
 
   const [measureChoice, setMeasure] = useState<MeasureName>("attendance");
   const [typeChoice, setType] = useState<ChartType>("line");
-  const [color, setColor] = useState<Color>("Blue");
+  const [look, setLook] = useState(savedLook);
+  const color = look.color;
+  const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const settingsId = useId();
   const [order, setOrder] = useState<"high" | "low" | "name">("high");
   const [limit, setLimit] = useState(10);
 
   const { from: earliest, to: today } = ranges[0];
+
+  /** Changes the look now, and saves it once they stop, such as dragging. */
+  function changeLook(changes: Partial<ChartLook>) {
+    const next = { ...look, ...changes };
+    setLook(next);
+    clearTimeout(saving.current);
+    saving.current = setTimeout(() => {
+      saveChart(next).catch(() => {});
+    }, 500);
+  }
 
   function change(changes: Partial<ChartQuery>) {
     const next = { ...query, ...changes };
@@ -284,212 +323,271 @@ export default function AttendanceChart({
               aria-label={`${heading}, table`}
               className="mt-2 max-h-96 overflow-auto"
             >
-              <table className="w-full text-left">
-                <thead className="sticky top-0 bg-white dark:bg-zinc-950">
-                  <tr>
-                    <th className="py-2 pr-4 font-medium">
-                      {groupings[groupBy]}
-                    </th>
-                    <th className="py-2 pr-4 text-right font-medium">
-                      {label}
-                    </th>
-                    <th className="py-2 font-medium">Based on</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {all.map((point) => (
-                    <tr
-                      key={point.key}
-                      className="border-t border-zinc-200 dark:border-zinc-800"
-                    >
-                      <td className="py-1.5 pr-4">{point.title}</td>
-                      <td className="py-1.5 pr-4 text-right tabular-nums">
-                        {format(point.value)}
-                      </td>
-                      <td className="py-1.5">{point.detail}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                key={`${groupBy} ${name}`}
+                inCard
+                columns={[
+                  {
+                    key: "group",
+                    label: groupings[groupBy],
+                    ...(isTimeline(groupBy)
+                      ? { type: "date" as const, pick: true }
+                      : groupBy === "grade" && { type: "grade" as const }),
+                  },
+                  { key: "value", label, type: "number" },
+                  { key: "detail", label: "Based on", plain: true },
+                ]}
+                rows={all.map(({ key, title, value, detail }) => ({
+                  id: key,
+                  values: [title, Number(value.toFixed(1)), detail],
+                  // Months, weekdays and grades go in their own order, not by name.
+                  order: isSortable(groupBy) ? [] : [key],
+                  cells: [title, format(value), detail],
+                }))}
+              />
             </div>
           </details>
         </>
       );
   }
 
+  const summary = [
+    `${measures[allowed(measureOptions, measureChoice)].label} by ${groupings[query.groupBy].toLowerCase()}`,
+    range?.label ?? `${query.from} to ${query.to}`,
+    schools.find(({ school_id }) => school_id === query.schoolId)
+      ?.school_name ?? (canSeeAllSchools ? "All schools" : ""),
+    query.grade ? gradeLabel(query.grade) : "All grades",
+    schoolTeachers.find(({ teacher_id }) => teacher_id === query.teacherId)
+      ?.name,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className={colors[color]}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Field label="Show">
-          <select
-            value={allowed(measureOptions, measureChoice)}
-            onChange={(event) => setMeasure(event.target.value as MeasureName)}
-            className={controlClass}
-          >
-            {measureOptions.map((name) => (
-              <option key={name} value={name}>
-                {measures[name].label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Plot by">
-          <select
-            value={query.groupBy}
-            onChange={(event) =>
-              change({ groupBy: event.target.value as Grouping })
-            }
-            className={controlClass}
-          >
-            {Object.entries(groupings).map(([name, label]) => (
-              <option key={name} value={name}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="From">
-          <input
-            type="date"
-            value={query.from}
-            min={earliest}
-            max={today}
-            onChange={(event) => change({ from: event.target.value })}
-            className={controlClass}
-          />
-        </Field>
-        <Field label="To">
-          <input
-            type="date"
-            value={query.to}
-            min={earliest}
-            max={today}
-            onChange={(event) => change({ to: event.target.value })}
-            className={controlClass}
-          />
-        </Field>
-        <Field label="Quick dates">
-          <select
-            value={range?.label ?? ""}
-            onChange={(event) => {
-              const picked = ranges.find(
-                (item) => item.label === event.target.value,
-              );
-              if (picked) change({ from: picked.from, to: picked.to });
-            }}
-            className={controlClass}
-          >
-            {!range && <option value="">Custom dates</option>}
-            {ranges.map((item) => (
-              <option key={item.label}>{item.label}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="School">
-          <select
-            value={query.schoolId}
-            onChange={(event) =>
-              change({ schoolId: event.target.value, teacherId: "" })
-            }
-            className={controlClass}
-          >
-            {canSeeAllSchools && <option value="">All schools</option>}
-            {schools.map((school) => (
-              <option key={school.school_id} value={school.school_id}>
-                {school.school_name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Grade">
-          <select
-            value={query.grade}
-            onChange={(event) => change({ grade: event.target.value })}
-            className={controlClass}
-          >
-            <option value="">All grades</option>
-            {grades.map((grade) => (
-              <option key={grade} value={grade}>
-                {gradeLabel(grade)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {!isTeacher && (
-          <Field label="Teacher">
+    <div
+      className={isColor(color) ? colors[color] : ""}
+      style={
+        isColor(color)
+          ? undefined
+          : ({ "--series": look.custom } as CSSProperties)
+      }
+    >
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          aria-expanded={!look.hidden}
+          aria-controls={settingsId}
+          onClick={() => changeLook({ hidden: !look.hidden })}
+          className={secondaryClass}
+        >
+          {look.hidden ? "Show settings" : "Hide settings"}
+        </button>
+        {look.hidden && (
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">{summary}</p>
+        )}
+      </div>
+      <div id={settingsId} hidden={look.hidden}>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Field label="Show">
             <select
-              value={query.teacherId}
-              disabled={!query.schoolId}
-              onChange={(event) => change({ teacherId: event.target.value })}
+              value={allowed(measureOptions, measureChoice)}
+              onChange={(event) =>
+                setMeasure(event.target.value as MeasureName)
+              }
               className={controlClass}
             >
-              <option value="">
-                {query.schoolId ? "All teachers" : "Choose a school first"}
-              </option>
-              {schoolTeachers.map((teacher) => (
-                <option key={teacher.teacher_id} value={teacher.teacher_id}>
-                  {teacher.name}
+              {measureOptions.map((name) => (
+                <option key={name} value={name}>
+                  {measures[name].label}
                 </option>
               ))}
             </select>
           </Field>
-        )}
-      </div>
+          <Field label="Plot by">
+            <select
+              value={query.groupBy}
+              onChange={(event) =>
+                change({ groupBy: event.target.value as Grouping })
+              }
+              className={controlClass}
+            >
+              {Object.entries(groupings).map(([name, label]) => (
+                <option key={name} value={name}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="From">
+            <input
+              type="date"
+              value={query.from}
+              min={earliest}
+              max={today}
+              onChange={(event) => change({ from: event.target.value })}
+              className={controlClass}
+            />
+          </Field>
+          <Field label="To">
+            <input
+              type="date"
+              value={query.to}
+              min={earliest}
+              max={today}
+              onChange={(event) => change({ to: event.target.value })}
+              className={controlClass}
+            />
+          </Field>
+          <Field label="Quick dates">
+            <select
+              value={range?.label ?? ""}
+              onChange={(event) => {
+                const picked = ranges.find(
+                  (item) => item.label === event.target.value,
+                );
+                if (picked) change({ from: picked.from, to: picked.to });
+              }}
+              className={controlClass}
+            >
+              {!range && <option value="">Custom dates</option>}
+              {ranges.map((item) => (
+                <option key={item.label}>{item.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="School">
+            <select
+              value={query.schoolId}
+              onChange={(event) =>
+                change({ schoolId: event.target.value, teacherId: "" })
+              }
+              className={controlClass}
+            >
+              {canSeeAllSchools && <option value="">All schools</option>}
+              {schools.map((school) => (
+                <option key={school.school_id} value={school.school_id}>
+                  {school.school_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Grade">
+            <select
+              value={query.grade}
+              onChange={(event) => change({ grade: event.target.value })}
+              className={controlClass}
+            >
+              <option value="">All grades</option>
+              {grades.map((grade) => (
+                <option key={grade} value={grade}>
+                  {gradeLabel(grade)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!isTeacher && (
+            <Field label="Teacher">
+              <select
+                value={query.teacherId}
+                disabled={!query.schoolId}
+                onChange={(event) => change({ teacherId: event.target.value })}
+                className={controlClass}
+              >
+                <option value="">
+                  {query.schoolId ? "All teachers" : "Choose a school first"}
+                </option>
+                {schoolTeachers.map((teacher) => (
+                  <option key={teacher.teacher_id} value={teacher.teacher_id}>
+                    {teacher.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
 
-      <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
-        <fieldset className="min-w-0">
-          <legend className="mb-1 text-sm font-medium">Chart type</legend>
-          <div className="flex w-max divide-x divide-zinc-300 rounded-lg border border-zinc-300 dark:divide-zinc-700 dark:border-zinc-700">
-            {typeOptions.map((name) => (
-              <label key={name} className={choiceClass}>
-                <input
-                  type="radio"
-                  name="chart-type"
-                  className="sr-only"
-                  checked={allowed(typeOptions, typeChoice) === name}
-                  onChange={() => setType(name)}
-                />
-                {chartTypes[name]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset className="min-w-0">
-          <legend className="mb-1 text-sm font-medium">Color: {color}</legend>
-          <div className="flex h-10 flex-wrap items-center gap-2">
-            {(Object.keys(colors) as Color[]).map((name) => (
+        <div className="mt-4 flex flex-wrap items-start gap-x-6 gap-y-4 border-b border-zinc-200 pb-5 dark:border-zinc-800">
+          <fieldset className="min-w-0">
+            <legend className="mb-1 text-sm font-medium">Chart type</legend>
+            <div className="flex w-max divide-x divide-zinc-300 rounded-lg border border-zinc-300 dark:divide-zinc-700 dark:border-zinc-700">
+              {typeOptions.map((name) => (
+                <label key={name} className={choiceClass}>
+                  <input
+                    type="radio"
+                    name="chart-type"
+                    className="sr-only"
+                    checked={allowed(typeOptions, typeChoice) === name}
+                    onChange={() => setType(name)}
+                  />
+                  {chartTypes[name]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="min-w-0">
+            <legend className="mb-1 text-sm font-medium">
+              Color: {isColor(color) ? color : "Custom"}
+            </legend>
+            <div className="flex h-10 flex-wrap items-center gap-2">
+              {(Object.keys(colors) as Color[]).map((name) => (
+                <label
+                  key={name}
+                  title={name}
+                  className={`size-7 cursor-pointer rounded-full bg-(--series) ring-offset-2 ring-offset-white has-checked:ring-2 has-checked:ring-zinc-900 has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-blue-600 dark:ring-offset-zinc-950 dark:has-checked:ring-zinc-100 ${colors[name]}`}
+                >
+                  <input
+                    type="radio"
+                    name="chart-color"
+                    aria-label={name}
+                    className="sr-only"
+                    checked={color === name}
+                    onChange={() => changeLook({ color: name })}
+                  />
+                </label>
+              ))}
               <label
-                key={name}
-                title={name}
-                className={`size-7 cursor-pointer rounded-full bg-(--series) ring-offset-2 ring-offset-white has-checked:ring-2 has-checked:ring-zinc-900 has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-blue-600 dark:ring-offset-zinc-950 dark:has-checked:ring-zinc-100 ${colors[name]}`}
+                title="Custom color"
+                className="flex h-8 cursor-pointer items-center gap-2 rounded-full border border-zinc-300 px-2 text-sm hover:bg-zinc-100 has-checked:border-blue-600 has-checked:ring-1 has-checked:ring-blue-600 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue-600 dark:border-zinc-700 dark:hover:bg-zinc-900"
               >
                 <input
                   type="radio"
                   name="chart-color"
-                  aria-label={name}
                   className="sr-only"
-                  checked={color === name}
-                  onChange={() => setColor(name)}
+                  checked={!isColor(color)}
+                  onChange={() => changeLook({ color: "Custom" })}
                 />
+                <span
+                  aria-hidden="true"
+                  className="size-5 rounded-full"
+                  style={{ background: look.custom }}
+                />
+                Custom
               </label>
-            ))}
-          </div>
-        </fieldset>
-        <p
-          role="status"
-          className="h-10 content-center text-sm text-zinc-600 dark:text-zinc-400"
-        >
-          {isIncomplete
-            ? `Choose dates from ${earliest} on.`
-            : isPending
-              ? "Loading…"
-              : ""}
-        </p>
+            </div>
+            {!isColor(color) && (
+              <CustomColor
+                value={look.custom}
+                note={describeContrast(look.custom)}
+                onChange={(custom) => changeLook({ custom })}
+              />
+            )}
+          </fieldset>
+        </div>
       </div>
+      <p
+        role="status"
+        className="mt-2 min-h-5 text-sm text-zinc-600 dark:text-zinc-400"
+      >
+        {isIncomplete
+          ? `Choose dates from ${earliest} on.`
+          : isPending
+            ? "Loading…"
+            : ""}
+      </p>
 
       <div
         aria-busy={isPending}
-        className={`mt-5 min-h-80 transition-opacity ${isPending ? "opacity-50" : ""}`}
+        className={`mt-2 min-h-80 transition-opacity ${isPending ? "opacity-50" : ""}`}
       >
         {content}
       </div>

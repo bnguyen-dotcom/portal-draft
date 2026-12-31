@@ -4,10 +4,12 @@ import { useActionState, useState } from "react";
 import {
   excuses,
   isExcused,
+  isKind,
   isPartDay,
   kinds,
   PERIODS,
 } from "../../../lib/attendance-kinds";
+import DataList from "../../lists/data-list";
 import { saveRoll, type RollEntry } from "../actions";
 import { submitTo } from "../../../submit-form";
 
@@ -58,88 +60,107 @@ export default function RollForm({
 
   const update = (index: number, change: Partial<RollEntry>) =>
     setEntries((current) =>
-      current.map((entry, i) => (i === index ? { ...entry, ...change } : entry)),
+      current.map((entry, i) =>
+        i === index ? { ...entry, ...change } : entry,
+      ),
     );
 
   return (
     <form onSubmit={submitTo(action)}>
-      <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-950">
-        {students.map((student, index) => {
+      <DataList
+        className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-950"
+        itemClassName="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2"
+        note="Confirming covers everyone, including students you can't see here"
+        columns={[
+          { key: "name", label: "Student" },
+          { key: "id", label: "Student ID" },
+          { key: "kind", label: "Saved attendance", pick: true },
+        ]}
+        rows={students.map((student, index) => {
           const { kind, reason, periods } = entries[index];
-          return (
-            <li
-              key={student.id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2"
-            >
-              <span className="w-56 min-w-0">
-                <span className="block truncate font-medium">{student.name}</span>
-                <span className="text-xs text-zinc-600 dark:text-zinc-400">
-                  {student.student_id}
+          const saved = student.kind;
+          return {
+            id: student.id,
+            // As it was saved, so a row doesn't move while they mark it.
+            values: [
+              student.name,
+              student.student_id,
+              isKind(saved) ? kinds[saved].label : "Present",
+            ],
+            item: (
+              <>
+                <span className="w-56 min-w-0">
+                  <span className="block truncate font-medium">
+                    {student.name}
+                  </span>
+                  <span className="text-xs text-zinc-600 dark:text-zinc-400">
+                    {student.student_id}
+                  </span>
                 </span>
-              </span>
-              <select
-                aria-label={`Attendance for ${student.name}`}
-                value={kind}
-                onChange={(event) =>
-                  update(index, {
-                    kind: event.target.value,
-                    reason: "",
-                    periods: [],
-                  })
-                }
-                className={selectClass}
-              >
-                <option value="present">Present</option>
-                {Object.entries(kinds).map(([value, { label }]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              {isExcused(kind) && (
                 <select
-                  aria-label={`Reason for ${student.name}`}
-                  required
-                  value={reason}
+                  aria-label={`Attendance for ${student.name}`}
+                  value={kind}
                   onChange={(event) =>
-                    update(index, { reason: event.target.value })
+                    update(index, {
+                      kind: event.target.value,
+                      reason: "",
+                      periods: [],
+                    })
                   }
                   className={selectClass}
                 >
-                  <option value="">Choose a reason</option>
-                  {excuses.map((excuse) => (
-                    <option key={excuse}>{excuse}</option>
+                  <option value="present">Present</option>
+                  {Object.entries(kinds).map(([value, { label }]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
-              )}
-              {showPeriods && isPartDay(kind) && (
-                <fieldset className="flex items-center gap-3 text-sm">
-                  <legend className="sr-only">
-                    Periods {student.name} missed
-                  </legend>
-                  <span aria-hidden="true">Missed:</span>
-                  {PERIODS.map((period) => (
-                    <label key={period} className="flex items-center gap-1">
-                      <input
-                        type="checkbox"
-                        checked={periods.includes(period)}
-                        onChange={(event) =>
-                          update(index, {
-                            periods: event.target.checked
-                              ? [...periods, period].sort()
-                              : periods.filter((item) => item !== period),
-                          })
-                        }
-                      />
-                      {period}
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-            </li>
-          );
+                {isExcused(kind) && (
+                  <select
+                    aria-label={`Reason for ${student.name}`}
+                    required
+                    value={reason}
+                    onChange={(event) =>
+                      update(index, { reason: event.target.value })
+                    }
+                    className={selectClass}
+                  >
+                    <option value="">Choose a reason</option>
+                    {excuses.map((excuse) => (
+                      <option key={excuse}>{excuse}</option>
+                    ))}
+                  </select>
+                )}
+                {showPeriods && isPartDay(kind) && (
+                  <fieldset className="flex items-center gap-3 text-sm">
+                    <legend className="sr-only">
+                      Periods {student.name} missed
+                    </legend>
+                    <span aria-hidden="true">Missed:</span>
+                    {PERIODS.map((period) => (
+                      <label key={period} className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={periods.includes(period)}
+                          onChange={(event) =>
+                            update(index, {
+                              periods: event.target.checked
+                                ? [...periods, period].sort()
+                                : periods.filter((item) => item !== period),
+                            })
+                          }
+                        />
+                        {period}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </>
+            ),
+          };
         })}
-      </ul>
+      />
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <button
           type="submit"

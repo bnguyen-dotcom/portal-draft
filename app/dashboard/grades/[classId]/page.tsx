@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { today } from "../../../lib/school-calendar";
 import { can, requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
+import DataList from "../../lists/data-list";
 import {
   canPlan,
   loadClass,
@@ -111,31 +112,54 @@ async function Gradebook({
           {assignments.length === 0 ? (
             <p>No assignments yet.</p>
           ) : (
-            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {assignments.map((work) => {
+            <DataList
+              key={term}
+              className="divide-y divide-zinc-200 dark:divide-zinc-800"
+              itemClassName="flex flex-wrap items-baseline justify-between gap-x-4 py-2"
+              columns={[
+                { key: "title", label: "Assignment" },
+                { key: "due", label: "Due", type: "date" },
+                ...(item.scale === "percent"
+                  ? [
+                      {
+                        key: "points",
+                        label: "Points",
+                        type: "number" as const,
+                      },
+                    ]
+                  : []),
+                { key: "graded", label: "Graded", type: "number" },
+              ]}
+              rows={assignments.map((work) => {
                 const graded = students.filter(
                   (student) => student.scores[work.assignment_id],
                 ).length;
-                return (
-                  <li
-                    key={work.assignment_id}
-                    className="flex flex-wrap items-baseline justify-between gap-x-4 py-2"
-                  >
-                    <Link
-                      href={`/dashboard/grades/${classId}/assignments/${work.assignment_id}`}
-                      className={`min-w-0 break-words ${linkClass}`}
-                    >
-                      {work.title}
-                    </Link>
-                    <span className={mutedClass}>
-                      Due {work.due_on} ·{" "}
-                      {item.scale === "percent" && `${work.points} points · `}
-                      {graded} of {students.length} graded
-                    </span>
-                  </li>
-                );
+                return {
+                  id: work.assignment_id,
+                  values: [
+                    work.title,
+                    work.due_on,
+                    ...(item.scale === "percent" ? [work.points] : []),
+                    graded,
+                  ],
+                  item: (
+                    <>
+                      <Link
+                        href={`/dashboard/grades/${classId}/assignments/${work.assignment_id}`}
+                        className={`min-w-0 break-words ${linkClass}`}
+                      >
+                        {work.title}
+                      </Link>
+                      <span className={mutedClass}>
+                        Due {work.due_on} ·{" "}
+                        {item.scale === "percent" && `${work.points} points · `}
+                        {graded} of {students.length} graded
+                      </span>
+                    </>
+                  ),
+                };
               })}
-            </ul>
+            />
           )}
           {canPlan(item, term) && period && (
             <details className="mt-4">

@@ -116,7 +116,10 @@ export default async function HomeSummary({ user }: { user: User }) {
         <Link href="/dashboard/students" className={linkedCard}>
           <Total label="Students" value={students} />
         </Link>
-        <Link href={listHref("", { status: "Active" })} className={linkedCard}>
+        <Link
+          href={listHref({ filters: { status: ["Active"] } })}
+          className={linkedCard}
+        >
           <Total label="Active students" value={active} />
         </Link>
         {can(user, "schools") && (
@@ -139,7 +142,7 @@ export default async function HomeSummary({ user }: { user: User }) {
                 bars={grades.map(({ grade, count }) => ({
                   label: grade === "K" ? "Kindergarten" : `Grade ${grade}`,
                   count,
-                  href: listHref("", { grade }),
+                  href: listHref({ filters: { grade: [grade] } }),
                 }))}
               />
               {notEnrolled > 0 && (
@@ -154,7 +157,7 @@ export default async function HomeSummary({ user }: { user: User }) {
                 bars={statuses.map(({ status, count }) => ({
                   label: status,
                   count,
-                  href: listHref("", { status }),
+                  href: listHref({ filters: { status: [status] } }),
                 }))}
               />
             </Card>

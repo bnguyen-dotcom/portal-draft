@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { query } from "../../../lib/db";
 import { can, type User } from "../../../lib/session";
+import DataTable from "../../lists/data-table";
+import type { Column } from "../../lists/table-state";
 import Card from "./card";
 import StudentDocuments from "./student-documents";
 
@@ -182,43 +184,33 @@ export default async function StudentProfile({
       <Card title="Enrollments">
         {enrollments.length === 0 && <p>No enrollments yet.</p>}
         {enrollments.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-zinc-200 dark:border-zinc-800">
-                <tr>
-                  {["Year", "Grade", "School", "Entered", "Left", "Reason"].map(
-                    (heading) => (
-                      <th
-                        key={heading}
-                        scope="col"
-                        className="py-2 pr-4 font-semibold"
-                      >
-                        {heading}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-                {enrollments.map((enrollment) => (
-                  <tr key={enrollment.enrollment_id}>
-                    {[
-                      enrollment.school_year,
-                      enrollment.grade_level,
-                      enrollment.school_name,
-                      enrollment.entry_date,
-                      enrollment.exit_date,
-                      enrollment.exit_reason,
-                    ].map((value, index) => (
-                      <td key={index} className="py-2 pr-4 whitespace-nowrap">
-                        {value ?? "—"}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            inCard
+            columns={
+              [
+                { key: "year", label: "Year" },
+                { key: "grade", label: "Grade", type: "grade" },
+                { key: "school", label: "School", pick: true },
+                { key: "entered", label: "Entered", type: "date" },
+                { key: "left", label: "Left", type: "date" },
+                { key: "reason", label: "Reason", pick: true },
+              ].map((column) => ({
+                ...column,
+                className: "whitespace-nowrap",
+              })) as Column[]
+            }
+            rows={enrollments.map((enrollment) => ({
+              id: enrollment.enrollment_id,
+              values: [
+                enrollment.school_year,
+                enrollment.grade_level,
+                enrollment.school_name,
+                enrollment.entry_date,
+                enrollment.exit_date,
+                enrollment.exit_reason,
+              ],
+            }))}
+          />
         )}
       </Card>
     </>

@@ -14,8 +14,14 @@ async function Tables({
   const user = await requireUser();
   if (user.group !== "admin") return <NoAccess />;
 
-  const { table } = await searchParams;
-  return <DatabaseView table={typeof table === "string" ? table : undefined} />;
+  const urlParams = await searchParams;
+  const { table } = urlParams;
+  return (
+    <DatabaseView
+      table={typeof table === "string" ? table : undefined}
+      urlParams={urlParams}
+    />
+  );
 }
 
 export default function TablesPage({

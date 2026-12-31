@@ -42,6 +42,14 @@ function luminance(rgb: number[]) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** How easy two colors are to tell apart, from 1 (the same) to 21. */
+export function contrast(one: string, two: string) {
+  const [low, high] = [one, two]
+    .map((hex) => luminance(toRgb(hex)))
+    .sort((a, b) => a - b);
+  return (high + 0.05) / (low + 0.05);
+}
+
 /** The color, made as dark as it needs to be for white text on it. */
 export function readableColor(hex: string) {
   let rgb = toRgb(hex);

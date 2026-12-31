@@ -1,11 +1,14 @@
 import { query } from "../../../lib/db";
 import {
   formatScore,
+  scoreNumber,
+  scoreStatus,
   type Scale,
   type Score,
   type Term,
   termLabels,
 } from "../../grades/rules";
+import DataList from "../../lists/data-list";
 import Card from "./card";
 
 type Work = {
@@ -71,7 +74,8 @@ export default async function StudentAssignments({
                 <span className="font-medium">{work[0].course_name}</span>{" "}
                 <span className="text-sm text-zinc-600 dark:text-zinc-400">
                   {work[0].left_on && `until ${work[0].left_on} · `}
-                  {work.length} {work.length === 1 ? "assignment" : "assignments"}
+                  {work.length}{" "}
+                  {work.length === 1 ? "assignment" : "assignments"}
                 </span>
                 {missing.length > 0 && (
                   <span className="text-sm font-medium text-red-600 dark:text-red-400">
@@ -80,26 +84,48 @@ export default async function StudentAssignments({
                   </span>
                 )}
               </summary>
-              <ul className="mt-2 divide-y divide-zinc-100 text-sm dark:divide-zinc-900">
-                {work.map((item) => (
-                  <li
-                    key={item.assignment_id}
-                    className="flex justify-between gap-4 py-2"
-                  >
-                    <span className="min-w-0 break-words">
-                      {item.title}
-                      <span className="block text-zinc-600 dark:text-zinc-400">
-                        {termLabels[item.term]} · Due {item.due_on}
-                      </span>
-                    </span>
-                    <span
-                      className={`shrink-0 ${item.score === "missing" ? "font-medium text-red-600 dark:text-red-400" : ""}`}
-                    >
-                      {formatScore(item.score, item.grading_scale, item.points)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div className="mt-3">
+                <DataList
+                  className="divide-y divide-zinc-100 text-sm dark:divide-zinc-900"
+                  itemClassName="flex justify-between gap-4 py-2"
+                  columns={[
+                    { key: "title", label: "Assignment" },
+                    { key: "term", label: "Term", pick: true },
+                    { key: "due", label: "Due", type: "date" },
+                    { key: "score", label: "Score", type: "number" },
+                    { key: "status", label: "Status", pick: true },
+                  ]}
+                  rows={work.map((item) => ({
+                    id: item.assignment_id,
+                    values: [
+                      item.title,
+                      termLabels[item.term],
+                      item.due_on,
+                      scoreNumber(item.score),
+                      scoreStatus(item.score),
+                    ],
+                    item: (
+                      <>
+                        <span className="min-w-0 break-words">
+                          {item.title}
+                          <span className="block text-zinc-600 dark:text-zinc-400">
+                            {termLabels[item.term]} · Due {item.due_on}
+                          </span>
+                        </span>
+                        <span
+                          className={`shrink-0 ${item.score === "missing" ? "font-medium text-red-600 dark:text-red-400" : ""}`}
+                        >
+                          {formatScore(
+                            item.score,
+                            item.grading_scale,
+                            item.points,
+                          )}
+                        </span>
+                      </>
+                    ),
+                  }))}
+                />
+              </div>
             </details>
           );
         })}

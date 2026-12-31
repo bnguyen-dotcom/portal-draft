@@ -5,9 +5,12 @@ import { redirect } from "next/navigation";
 import { isHex } from "../../lib/color";
 import { query } from "../../lib/db";
 import {
+  isTabsPlace,
   lookOptions,
   lookParts,
+  readChart,
   readLook,
+  type ChartLook,
   type TabsPlace,
 } from "../../lib/look";
 import { getUser } from "../../lib/session";
@@ -69,11 +72,31 @@ export async function saveSettings(
   return { message: "Saved.", isError: false };
 }
 
+/** Saves how the signed-in person's own attendance chart looks. */
+export async function saveChart(chart: ChartLook): Promise<void> {
+  const user = await getUser();
+  if (!user) redirect("/");
+  try {
+    await query(
+      `UPDATE public.portal_users
+       SET look = look || jsonb_build_object('chart', $2::jsonb)
+       WHERE user_id = $1`,
+      [user.id, JSON.stringify(readChart({ chart }))],
+    );
+  } catch (error) {
+    // The chart still looks right for now, so there's nothing to tell them.
+    console.error(
+      "Saving the chart's look failed:",
+      (error as { code?: string }).code ?? "no error code",
+    );
+  }
+}
+
 /** Saves where the signed-in person's own tabs are. */
 export async function saveTabs(place: TabsPlace): Promise<boolean> {
   const user = await getUser();
   if (!user) redirect("/");
-  if (place !== "top" && place !== "side") return false;
+  if (!isTabsPlace(place)) return false;
   try {
     await query(
       `UPDATE public.portal_users

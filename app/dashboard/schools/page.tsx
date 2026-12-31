@@ -5,6 +5,8 @@ import { visibleSchools } from "../../lib/access";
 import { query } from "../../lib/db";
 import { can, requireUser } from "../../lib/session";
 import Allowed, { NoAccess } from "../allowed";
+import DataTable from "../lists/data-table";
+import type { Column } from "../lists/table-state";
 import { formatGrades } from "./format-grades";
 
 export const metadata: Metadata = {
@@ -20,6 +22,24 @@ type SchoolRow = {
   city: string | null;
   students: number;
 };
+
+const columns: Column[] = [
+  { key: "name", label: "School" },
+  { key: "level", label: "Level", pick: true },
+  {
+    key: "grades",
+    label: "Grades",
+    type: "grade",
+    className: "whitespace-nowrap",
+  },
+  { key: "city", label: "City", pick: true },
+  {
+    key: "students",
+    label: "Students",
+    type: "number",
+    className: "tabular-nums",
+  },
+];
 
 async function Schools() {
   const user = await requireUser();
@@ -53,48 +73,35 @@ async function Schools() {
   if (result.rows.length === 0) return <p>No schools yet.</p>;
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-zinc-200 dark:border-zinc-800">
-          <tr>
-            {["School", "Level", "Grades", "City"].map((heading) => (
-              <th
-                key={heading}
-                scope="col"
-                className="px-4 py-3 font-semibold whitespace-nowrap"
-              >
-                {heading}
-              </th>
-            ))}
-            <th scope="col" className="px-4 py-3 text-right font-semibold">
-              Students
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-          {result.rows.map((school) => (
-            <tr key={school.school_id}>
-              <td className="px-4 py-3">
-                <Link
-                  href={`/dashboard/schools/${encodeURIComponent(school.school_id)}`}
-                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                >
-                  {school.school_name}
-                </Link>
-              </td>
-              <td className="px-4 py-3">{school.school_level ?? "—"}</td>
-              <td className="px-4 py-3 whitespace-nowrap">
-                {formatGrades(school.lowest_grade, school.highest_grade)}
-              </td>
-              <td className="px-4 py-3">{school.city ?? "—"}</td>
-              <td className="px-4 py-3 text-right tabular-nums">
-                {school.students.toLocaleString("en-US")}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      columns={columns}
+      rows={result.rows.map((school) => {
+        const grades = formatGrades(school.lowest_grade, school.highest_grade);
+        return {
+          id: school.school_id,
+          values: [
+            school.school_name,
+            school.school_level,
+            grades,
+            school.city,
+            school.students,
+          ],
+          cells: [
+            <Link
+              key="name"
+              href={`/dashboard/schools/${encodeURIComponent(school.school_id)}`}
+              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              {school.school_name}
+            </Link>,
+            school.school_level,
+            grades,
+            school.city,
+            school.students.toLocaleString("en-US"),
+          ],
+        };
+      })}
+    />
   );
 }
 

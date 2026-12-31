@@ -11,8 +11,9 @@ import BarList from "../../bar-list";
 import { type Bells, formatClock } from "../../calendar/days";
 import { linkClass, mutedClass } from "../../grades/styles";
 import { canChangeTimes } from "../../schedules/access";
-import { compareGrades } from "../../student-filters";
-import { listHref, loadStudents, StudentTable } from "../../student-list";
+import { readPage, readState, type TableState } from "../../lists/table-state";
+import { columnsFor, compareGrades, loadColumns } from "../../student-filters";
+import { listHref, loadStudents, StudentResults } from "../../student-list";
 import { type BellRow, gradesBetween } from "../bell-rows";
 import RowTimes from "../row-times";
 import { formatGrades } from "../format-grades";
@@ -36,9 +37,14 @@ type School = Bells & {
     string | null
   >;
 
-async function loadSchool(user: User, id: string) {
+async function loadSchool(
+  user: User,
+  id: string,
+  state: TableState,
+  page: number,
+) {
   const params: unknown[] = [id];
-  const [schools, grades, students] = await Promise.all([
+  const [schools, grades, students, columns] = await Promise.all([
     query<School>(
       `SELECT sc.*, d.district_name
        FROM public.schools sc JOIN public.districts d USING (district_id)
@@ -54,12 +60,19 @@ async function loadSchool(user: User, id: string) {
        ) latest WHERE school_id = $1 GROUP BY grade_level`,
       [id],
     ),
-    loadStudents(user, "", { school: id }, 1),
+    loadStudents(
+      user,
+      { ...state, filters: { ...state.filters, school: [id] } },
+      page,
+    ),
+    loadColumns(user),
   ]);
   return {
     school: schools.rows[0],
     grades: grades.rows.sort((a, b) => compareGrades(a.grade, b.grade)),
     students,
+    // Everyone here is at this school, so there's no need to choose it.
+    columns: columns.filter(({ key }) => key !== "school"),
   };
 }
 
@@ -120,12 +133,23 @@ function decodeId(id: string) {
 
 async function SchoolDetails({
   params,
-}: Pick<PageProps<"/dashboard/schools/[id]">, "params">) {
+  searchParams,
+}: PageProps<"/dashboard/schools/[id]">) {
   const user = await requireUser();
   if (!can(user, "schools")) return <NoAccess />;
 
-  const id = decodeId((await params).id);
-  const data = await loadSchool(user, id).catch((error: Error) => {
+  const [{ id: urlId }, urlParams] = await Promise.all([params, searchParams]);
+  const id = decodeId(urlId);
+  const state = readState(
+    urlParams,
+    columnsFor(user).filter(({ key }) => key !== "school"),
+  );
+  const data = await loadSchool(
+    user,
+    id,
+    state,
+    readPage(urlParams.page),
+  ).catch((error: Error) => {
     console.error("Loading a school failed:", error.message);
     return null;
   });
@@ -137,8 +161,11 @@ async function SchoolDetails({
     );
   }
 
-  const { school, grades, students } = data;
+  const { school, grades, students, columns } = data;
   if (!school) notFound();
+  // All of them, whatever the list below is filtered by.
+  const total = grades.reduce((sum, { count }) => sum + count, 0);
+  const hasStudents = total > 0;
 
   const cityLine = [
     school.city,
@@ -147,7 +174,7 @@ async function SchoolDetails({
     .filter(Boolean)
     .join(", ");
   const details = {
-    Students: students.total.toLocaleString("en-US"),
+    Students: total.toLocaleString("en-US"),
     Level: school.school_level ?? "—",
     Grades: formatGrades(school.lowest_grade, school.highest_grade),
     Location: cityLine || "—",
@@ -181,7 +208,7 @@ async function SchoolDetails({
               bars={grades.map(({ grade, count }) => ({
                 label: grade === "K" ? "Kindergarten" : `Grade ${grade}`,
                 count,
-                href: listHref("", { school: id, grade }),
+                href: listHref({ filters: { school: [id], grade: [grade] } }),
               }))}
             />
           </section>
@@ -195,31 +222,25 @@ async function SchoolDetails({
         <section className="mt-10">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
             <h2 className="text-xl font-semibold">Students</h2>
-            {students.total > 0 && (
+            {hasStudents && (
               <Link
-                href={listHref("", { school: id })}
+                href={listHref({ filters: { school: [id] } })}
                 className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
-                Search and filter these students
+                Search these students by name
               </Link>
             )}
           </div>
-          {students.total === 0 ? (
+          {!hasStudents ? (
             <p>No students are enrolled here yet.</p>
           ) : (
-            <>
-              <StudentTable
-                user={user}
-                rows={students.rows}
-                photoUrls={students.photoUrls}
-              />
-              {students.total > students.rows.length && (
-                <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
-                  Showing the first {students.rows.length} of{" "}
-                  {students.total.toLocaleString("en-US")}.
-                </p>
-              )}
-            </>
+            <StudentResults
+              user={user}
+              data={students}
+              columns={columns}
+              state={state}
+              path={`/dashboard/schools/${encodeURIComponent(id)}`}
+            />
           )}
         </section>
       )}
@@ -229,6 +250,7 @@ async function SchoolDetails({
 
 export default function SchoolPage({
   params,
+  searchParams,
 }: PageProps<"/dashboard/schools/[id]">) {
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
@@ -240,7 +262,7 @@ export default function SchoolPage({
           ← All schools
         </Link>
         <Suspense fallback={<p>Loading…</p>}>
-          <SchoolDetails params={params} />
+          <SchoolDetails params={params} searchParams={searchParams} />
         </Suspense>
       </div>
     </main>

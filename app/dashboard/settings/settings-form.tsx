@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
+import { readableColor } from "../../lib/color";
 import {
   defaultLook,
   type Look,
@@ -28,6 +29,7 @@ import CustomColor from "./custom-color";
 
 const headings: Record<LookPart, string> = {
   color: "Color",
+  banner: "Banner at the top",
   style: "Style",
   theme: "Light or dark",
   font: "Font",
@@ -86,6 +88,11 @@ function Choices({
       {part === "color" && look.color === "custom" && (
         <CustomColor
           value={look.custom}
+          note={
+            readableColor(look.custom) === look.custom
+              ? undefined
+              : "Buttons use a darker shade of this, so their white text is easy to read."
+          }
           onChange={(custom) => onChange({ ...look, custom })}
         />
       )}

@@ -6,6 +6,9 @@ import { query } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { NoAccess, setupMessage } from "../../allowed";
 import { boxClass, linkClass, mutedClass } from "../../grades/styles";
+import DataList from "../../lists/data-list";
+import DataTable from "../../lists/data-table";
+import type { Column } from "../../lists/table-state";
 import { compareGrades } from "../../student-filters";
 import { canManageSchedule } from "../access";
 import {
@@ -83,7 +86,20 @@ function listHomerooms({ classes, students, teachers }: Schedule) {
   });
 }
 
-const cellClass = "px-4 py-2 text-left";
+const homeroomColumns: Column[] = [
+  { key: "teacher", label: "Teacher" },
+  { key: "grade", label: "Grade", type: "grade" },
+  { key: "room", label: "Room" },
+  { key: "students", label: "Students", type: "number" },
+];
+
+const classColumns: Column[] = [
+  { key: "period", label: "Period", type: "number", pick: true },
+  { key: "class", label: "Class" },
+  { key: "teacher", label: "Teacher" },
+  { key: "room", label: "Room" },
+  { key: "students", label: "Students", type: "number" },
+];
 
 async function Classes({
   searchParams,
@@ -196,43 +212,57 @@ async function Classes({
       {homerooms.length > 0 && (
         <section className="mb-8">
           <h2 className="mb-3 text-xl font-semibold">Elementary classes</h2>
-          <ul
+          <DataList
+            key={id}
             className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`}
-          >
-            {homerooms.map(({ teacher_id, name, room, count, grades }) => (
-              <li key={teacher_id} className="px-4 py-3 text-sm">
-                <p>
-                  <span className="font-medium">{name}</span>{" "}
-                  <span className={mutedClass}>
-                    {[
-                      grades.length > 0 &&
-                        `${grades.length > 1 ? "Grades" : "Grade"} ${grades.join(", ")}`,
-                      formatRoom(room),
-                      `${count} ${count === 1 ? "student" : "students"}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </p>
-                {canEdit && (
-                  <details className="mt-1">
-                    <summary className={`w-fit cursor-pointer ${linkClass}`}>
-                      Change teacher or room
-                      <span className="sr-only"> for {name}</span>
-                    </summary>
-                    <p className={`my-2 ${mutedClass}`}>
-                      A new teacher takes over the students and the gradebook.
+            itemClassName="px-4 py-3 text-sm"
+            columns={homeroomColumns}
+            rows={homerooms.map(
+              ({ teacher_id, name, room, count, grades }) => ({
+                id: teacher_id,
+                values: [name, grades.join(", "), room, count],
+                item: (
+                  <>
+                    <p>
+                      <span className="font-medium">{name}</span>{" "}
+                      <span className={mutedClass}>
+                        {[
+                          grades.length > 0 &&
+                            `${grades.length > 1 ? "Grades" : "Grade"} ${grades.join(", ")}`,
+                          formatRoom(room),
+                          `${count} ${count === 1 ? "student" : "students"}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
                     </p>
-                    <ClassForm
-                      save={changeHomeroom.bind(null, id, teacher_id, room)}
-                      teachers={[{ value: teacher_id, label: name }, ...free]}
-                      place={{ teacher_id, room, period: null }}
-                    />
-                  </details>
-                )}
-              </li>
-            ))}
-          </ul>
+                    {canEdit && (
+                      <details className="mt-1">
+                        <summary
+                          className={`w-fit cursor-pointer ${linkClass}`}
+                        >
+                          Change teacher or room
+                          <span className="sr-only"> for {name}</span>
+                        </summary>
+                        <p className={`my-2 ${mutedClass}`}>
+                          A new teacher takes over the students and the
+                          gradebook.
+                        </p>
+                        <ClassForm
+                          save={changeHomeroom.bind(null, id, teacher_id, room)}
+                          teachers={[
+                            { value: teacher_id, label: name },
+                            ...free,
+                          ]}
+                          place={{ teacher_id, room, period: null }}
+                        />
+                      </details>
+                    )}
+                  </>
+                ),
+              }),
+            )}
+          />
         </section>
       )}
       {classes.length > 0 && (
@@ -243,58 +273,47 @@ async function Classes({
               Open a class to change its teacher, period or room.
             </p>
           )}
-          <div className={`overflow-x-auto ${boxClass}`}>
-            <table className="w-full text-sm">
-              <thead className="border-b border-zinc-200 dark:border-zinc-800">
-                <tr>
-                  {["Period", "Class", "Teacher", "Room", "Students"].map(
-                    (label) => (
-                      <th
-                        key={label}
-                        scope="col"
-                        className={`font-medium ${cellClass}`}
-                      >
-                        {label}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {classes.map((item) => {
-                  const count = counts.get(item.class_id)?.all ?? 0;
-                  return (
-                    <tr key={item.class_id}>
-                      <td className={cellClass}>{item.period}</td>
-                      <td className={cellClass}>
-                        <Link
-                          href={`/dashboard/schedules/${item.class_id}`}
-                          className={linkClass}
-                        >
-                          {item.course_name}
-                        </Link>
-                      </td>
-                      <td className={cellClass}>
-                        {names.get(item.teacher_id)}
-                      </td>
-                      <td className={cellClass}>{item.room ?? "—"}</td>
-                      <td className={cellClass}>
-                        {count}{" "}
-                        {canEdit && count === 0 && (
-                          <span className="ml-2">
-                            <RemoveButton
-                              remove={removeClass.bind(null, id, item.class_id)}
-                              name={`${item.course_name}, period ${item.period}`}
-                            />
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            key={id}
+            columns={classColumns}
+            rows={classes.map((item) => {
+              const count = counts.get(item.class_id)?.all ?? 0;
+              const teacher = names.get(item.teacher_id) ?? null;
+              return {
+                id: item.class_id,
+                values: [
+                  item.period,
+                  item.course_name,
+                  teacher,
+                  item.room,
+                  count,
+                ],
+                cells: [
+                  item.period,
+                  <Link
+                    key="class"
+                    href={`/dashboard/schedules/${item.class_id}`}
+                    className={linkClass}
+                  >
+                    {item.course_name}
+                  </Link>,
+                  teacher,
+                  item.room,
+                  <span key="students">
+                    {count}{" "}
+                    {canEdit && count === 0 && (
+                      <span className="ml-2">
+                        <RemoveButton
+                          remove={removeClass.bind(null, id, item.class_id)}
+                          name={`${item.course_name}, period ${item.period}`}
+                        />
+                      </span>
+                    )}
+                  </span>,
+                ],
+              };
+            })}
+          />
         </section>
       )}
     </>

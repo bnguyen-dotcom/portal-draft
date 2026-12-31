@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { logAccess } from "../../../../../lib/access";
 import { can, requireUser } from "../../../../../lib/session";
 import { NoAccess } from "../../../../allowed";
+import DataList from "../../../../lists/data-list";
 import Card from "../../../../students/[id]/card";
 import { formatGrade } from "../../../../students/[id]/grades";
 import { loadClass, loadStudentGrades } from "../../../data";
@@ -12,6 +13,8 @@ import { BackLink, describeClass, failed, LoadError } from "../../../parts";
 import {
   calculateGrade,
   formatScore,
+  scoreNumber,
+  scoreStatus,
   gradeTerms,
   termLabels,
 } from "../../../rules";
@@ -90,10 +93,12 @@ async function StudentGrades({
             );
           })}
         </dl>
-        {([
-          ["Fall", student.fall_comment],
-          ["Spring", student.spring_comment],
-        ] as const).map(
+        {(
+          [
+            ["Fall", student.fall_comment],
+            ["Spring", student.spring_comment],
+          ] as const
+        ).map(
           ([label, comment]) =>
             comment && (
               <p key={label} className="mt-4 text-sm break-words">
@@ -135,26 +140,42 @@ async function StudentGrades({
         {work.length === 0 ? (
           <p>No assignments.</p>
         ) : (
-          <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-900">
-            {work.map((one) => (
-              <li
-                key={one.assignment_id}
-                className="flex justify-between gap-4 py-2"
-              >
-                <span className="min-w-0 break-words">
-                  {one.title}
-                  <span className={`block ${mutedClass}`}>
-                    {termLabels[one.term]} · Due {one.due_on}
+          <DataList
+            className="divide-y divide-zinc-100 text-sm dark:divide-zinc-900"
+            itemClassName="flex justify-between gap-4 py-2"
+            columns={[
+              { key: "title", label: "Assignment" },
+              { key: "term", label: "Term", pick: true },
+              { key: "due", label: "Due", type: "date" },
+              { key: "score", label: "Score", type: "number" },
+              { key: "status", label: "Status", pick: true },
+            ]}
+            rows={work.map((one) => ({
+              id: one.assignment_id,
+              values: [
+                one.title,
+                termLabels[one.term],
+                one.due_on,
+                scoreNumber(one.score),
+                scoreStatus(one.score),
+              ],
+              item: (
+                <>
+                  <span className="min-w-0 break-words">
+                    {one.title}
+                    <span className={`block ${mutedClass}`}>
+                      {termLabels[one.term]} · Due {one.due_on}
+                    </span>
                   </span>
-                </span>
-                <span
-                  className={`shrink-0 ${one.score === "missing" ? "font-medium text-red-600 dark:text-red-400" : ""}`}
-                >
-                  {formatScore(one.score, item.scale, one.points)}
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <span
+                    className={`shrink-0 ${one.score === "missing" ? "font-medium text-red-600 dark:text-red-400" : ""}`}
+                  >
+                    {formatScore(one.score, item.scale, one.points)}
+                  </span>
+                </>
+              ),
+            }))}
+          />
         )}
       </Card>
 
@@ -162,20 +183,37 @@ async function StudentGrades({
         {changes.length === 0 ? (
           <p>Nothing has been changed yet.</p>
         ) : (
-          <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-900">
-            {changes.map((change) => (
-              <li key={change.change_id} className="py-2 break-words">
-                <span className="font-medium">{change.item}</span>:{" "}
-                {change.old_value ?? "none"} → {change.new_value ?? "none"}
-                {change.reason && (
-                  <span className="block">Reason: {change.reason}</span>
-                )}
-                <span className={`block ${mutedClass}`}>
-                  {change.changed_by} · {change.changed_at}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <DataList
+            className="divide-y divide-zinc-100 text-sm dark:divide-zinc-900"
+            itemClassName="py-2 break-words"
+            columns={[
+              { key: "item", label: "What", pick: true },
+              { key: "by", label: "Changed by", pick: true },
+              { key: "date", label: "Date", type: "date" },
+              { key: "reason", label: "Reason" },
+            ]}
+            rows={changes.map((change) => ({
+              id: change.change_id,
+              values: [
+                change.item,
+                change.changed_by,
+                change.changed_on,
+                change.reason,
+              ],
+              item: (
+                <>
+                  <span className="font-medium">{change.item}</span>:{" "}
+                  {change.old_value ?? "none"} → {change.new_value ?? "none"}
+                  {change.reason && (
+                    <span className="block">Reason: {change.reason}</span>
+                  )}
+                  <span className={`block ${mutedClass}`}>
+                    {change.changed_by} · {change.changed_at}
+                  </span>
+                </>
+              ),
+            }))}
+          />
         )}
       </Card>
     </>

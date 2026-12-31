@@ -14,6 +14,7 @@ import {
   listEvents,
 } from "../../calendar/days";
 import { boxClass, mutedClass } from "../../grades/styles";
+import DataList from "../../lists/data-list";
 import { canChangeDays, canManageSchedule } from "../access";
 import { loadSchools } from "../data";
 import { addEvent, removeEvent, saveDays } from "../manage-actions";
@@ -73,7 +74,7 @@ const formatDays = (from: string, to: string) =>
     )
     .join(" – ");
 
-const listClass = `mt-4 divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`;
+const listClass = `divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`;
 const rowClass =
   "flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2 text-sm";
 
@@ -132,30 +133,48 @@ async function SchoolCalendar() {
         {events.length === 0 ? (
           <p className="mt-4">No events are coming up.</p>
         ) : (
-          <ul className={listClass}>
-            {events.map((event) => (
-              <li key={event.event_id} className={rowClass}>
-                <span>
-                  <span className="font-medium">{event.title}</span>{" "}
-                  <span className={mutedClass}>
-                    {[
-                      formatDays(event.starts_on, event.ends_on),
-                      event.starts_at && formatClock(event.starts_at),
-                      event.school_name ?? "Every school",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
-                {canEditEvents && (event.school_name !== null || seesAll) && (
-                  <RemoveButton
-                    remove={removeEvent.bind(null, event.event_id)}
-                    name={event.title}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="mt-4">
+            <DataList
+              className={listClass}
+              itemClassName={rowClass}
+              columns={[
+                { key: "event", label: "Event" },
+                { key: "date", label: "Date", type: "date" },
+                { key: "school", label: "School", pick: true },
+              ]}
+              rows={events.map((event) => ({
+                id: event.event_id,
+                values: [
+                  event.title,
+                  event.starts_on,
+                  event.school_name ?? "Every school",
+                ],
+                item: (
+                  <>
+                    <span>
+                      <span className="font-medium">{event.title}</span>{" "}
+                      <span className={mutedClass}>
+                        {[
+                          formatDays(event.starts_on, event.ends_on),
+                          event.starts_at && formatClock(event.starts_at),
+                          event.school_name ?? "Every school",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                    {canEditEvents &&
+                      (event.school_name !== null || seesAll) && (
+                        <RemoveButton
+                          remove={removeEvent.bind(null, event.event_id)}
+                          name={event.title}
+                        />
+                      )}
+                  </>
+                ),
+              }))}
+            />
+          </div>
         )}
       </section>
       <section className="mt-10">
@@ -171,14 +190,26 @@ async function SchoolCalendar() {
           </div>
         )}
         {daysOff.length > 0 && (
-          <ul className={listClass}>
-            {daysOff.map(({ label, from, to }) => (
-              <li key={from + label} className={rowClass}>
-                <span className="font-medium">{label}</span>
-                <span className={mutedClass}>{formatDays(from, to)}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-4">
+            <DataList
+              className={listClass}
+              itemClassName={rowClass}
+              columns={[
+                { key: "day", label: "Day off" },
+                { key: "date", label: "Date", type: "date" },
+              ]}
+              rows={daysOff.map(({ label, from, to }) => ({
+                id: from + label,
+                values: [label, from],
+                item: (
+                  <>
+                    <span className="font-medium">{label}</span>
+                    <span className={mutedClass}>{formatDays(from, to)}</span>
+                  </>
+                ),
+              }))}
+            />
+          </div>
         )}
       </section>
     </>

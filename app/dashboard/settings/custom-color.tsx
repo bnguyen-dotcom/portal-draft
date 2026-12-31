@@ -1,21 +1,18 @@
 "use client";
 
 import { type PointerEvent, useId, useState } from "react";
-import {
-  hexToHsv,
-  type Hsv,
-  hsvToHex,
-  isHex,
-  readableColor,
-} from "../../lib/color";
+import { hexToHsv, type Hsv, hsvToHex, isHex } from "../../lib/color";
 import { inputClass, mutedClass } from "../grades/styles";
 
 /** Picks any color, with a wheel or by typing its hex code. */
 export default function CustomColor({
   value,
+  note,
   onChange,
 }: {
   value: string;
+  /** Anything they should know about this color. */
+  note?: string;
   onChange: (hex: string) => void;
 }) {
   // Kept apart from the hex code, which forgets the hue of black and gray.
@@ -117,11 +114,7 @@ export default function CustomColor({
           />
         </label>
         <p id={errorId} role="status" className={mutedClass}>
-          {!isValid
-            ? "Use # and six characters, such as #1a7f64."
-            : readableColor(value) !== value
-              ? "Buttons use a darker shade of this, so their white text is easy to read."
-              : ""}
+          {!isValid ? "Use # and six characters, such as #1a7f64." : note}
         </p>
       </div>
     </div>

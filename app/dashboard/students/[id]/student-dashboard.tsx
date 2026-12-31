@@ -8,6 +8,8 @@ import {
   type Term,
   termLabels,
 } from "../../grades/rules";
+import DataList from "../../lists/data-list";
+import DataTable from "../../lists/data-table";
 import Card from "./card";
 import { formatGrade } from "./grades";
 import WhatIf from "./what-if";
@@ -90,37 +92,52 @@ const formatDay = (day: string) =>
 
 function TodoList({ items, day }: { items: Work[]; day: string }) {
   return (
-    <ul className="divide-y divide-zinc-100 dark:divide-zinc-900">
-      {items.map((item) => (
-        <li
-          key={item.assignment_id}
-          className="flex items-baseline justify-between gap-4 py-2"
-        >
-          <span className="min-w-0 break-words">
-            <span className="font-medium">{item.title}</span>
-            <span className="block text-sm text-zinc-600 dark:text-zinc-400">
-              {item.course_name}
+    <DataList
+      limit={SHOWN}
+      className="divide-y divide-zinc-100 dark:divide-zinc-900"
+      itemClassName="flex items-baseline justify-between gap-4 py-2"
+      columns={[
+        { key: "title", label: "Assignment" },
+        { key: "class", label: "Class", pick: true },
+        { key: "due", label: "Due", type: "date" },
+        { key: "status", label: "Status", pick: true },
+      ]}
+      rows={items.map((item) => ({
+        id: item.assignment_id,
+        values: [
+          item.title,
+          item.course_name,
+          item.due_on,
+          item.score === "missing" ? "Missing" : "Coming up",
+        ],
+        item: (
+          <>
+            <span className="min-w-0 break-words">
+              <span className="font-medium">{item.title}</span>
+              <span className="block text-sm text-zinc-600 dark:text-zinc-400">
+                {item.course_name}
+              </span>
             </span>
-          </span>
-          <span className="shrink-0 text-right text-sm">
-            {item.score === "missing" ? (
-              <>
-                <span className="font-medium text-red-600 dark:text-red-400">
-                  Missing
-                </span>
-                <span className="block text-zinc-600 dark:text-zinc-400">
-                  Was due {formatDay(item.due_on)}
-                </span>
-              </>
-            ) : item.due_on === day ? (
-              <span className="font-medium">Due today</span>
-            ) : (
-              `Due ${formatDay(item.due_on)}`
-            )}
-          </span>
-        </li>
-      ))}
-    </ul>
+            <span className="shrink-0 text-right text-sm">
+              {item.score === "missing" ? (
+                <>
+                  <span className="font-medium text-red-600 dark:text-red-400">
+                    Missing
+                  </span>
+                  <span className="block text-zinc-600 dark:text-zinc-400">
+                    Was due {formatDay(item.due_on)}
+                  </span>
+                </>
+              ) : item.due_on === day ? (
+                <span className="font-medium">Due today</span>
+              ) : (
+                `Due ${formatDay(item.due_on)}`
+              )}
+            </span>
+          </>
+        ),
+      }))}
+    />
   );
 }
 
@@ -178,15 +195,7 @@ export default async function StudentDashboard({
         {todo.length === 0 ? (
           <p>Nothing to do right now.</p>
         ) : (
-          <TodoList items={todo.slice(0, SHOWN)} day={day} />
-        )}
-        {todo.length > SHOWN && (
-          <details className="mt-2">
-            <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-600">
-              Show {todo.length - SHOWN} more
-            </summary>
-            <TodoList items={todo.slice(SHOWN)} day={day} />
-          </details>
+          <TodoList items={todo} day={day} />
         )}
       </Card>
 
@@ -196,61 +205,52 @@ export default async function StudentDashboard({
           isn&apos;t final. The {label.toLowerCase()} grade is the one the
           teacher gives.
         </p>
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-zinc-200 dark:border-zinc-800">
-              <tr>
-                {["Class", "From scores", `${label} grade`, "Missing"].map(
-                  (heading) => (
-                    <th
-                      key={heading}
-                      scope="col"
-                      className="py-2 pr-4 font-semibold whitespace-nowrap"
-                    >
-                      {heading}
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-              {classes.map((item) => {
-                const own = thisTerm.filter(
-                  ({ class_id }) => class_id === item.class_id,
-                );
-                const count = own.filter(
-                  ({ score }) => score === "missing",
-                ).length;
-                return (
-                  <tr key={item.class_id}>
-                    <td className="py-2 pr-4">
-                      <span className="block font-medium">
-                        {item.course_name}
-                      </span>
-                      <span className="text-zinc-600 dark:text-zinc-400">
-                        {item.teacher}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-4 whitespace-nowrap">
-                      {formatGrade(calculateGrade(item.scale, own), item.scale)}
-                    </td>
-                    <td className="py-2 pr-4 whitespace-nowrap">
-                      {formatGrade(
-                        term === "fall" ? item.fall_grade : item.spring_grade,
-                        item.scale,
-                      )}
-                    </td>
-                    <td
-                      className={`py-2 pr-4 ${count > 0 ? "font-medium text-red-600 dark:text-red-400" : ""}`}
-                    >
-                      {count}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          inCard
+          columns={[
+            { key: "class", label: "Class" },
+            { key: "calculated", label: "From scores", type: "number" },
+            { key: "grade", label: `${label} grade`, type: "number" },
+            { key: "missing", label: "Missing", type: "number" },
+          ]}
+          rows={classes.map((item) => {
+            const own = thisTerm.filter(
+              ({ class_id }) => class_id === item.class_id,
+            );
+            const count = own.filter(({ score }) => score === "missing").length;
+            const calculated = calculateGrade(item.scale, own);
+            const grade = term === "fall" ? item.fall_grade : item.spring_grade;
+            return {
+              id: item.class_id,
+              values: [
+                `${item.course_name} ${item.teacher}`,
+                calculated,
+                grade,
+                count,
+              ],
+              cells: [
+                <div key="class">
+                  <span className="block font-medium">{item.course_name}</span>
+                  <span className="text-zinc-600 dark:text-zinc-400">
+                    {item.teacher}
+                  </span>
+                </div>,
+                formatGrade(calculated, item.scale),
+                formatGrade(grade, item.scale),
+                <span
+                  key="missing"
+                  className={
+                    count > 0
+                      ? "font-medium text-red-600 dark:text-red-400"
+                      : ""
+                  }
+                >
+                  {count}
+                </span>,
+              ],
+            };
+          })}
+        />
       </Card>
     </>
   );

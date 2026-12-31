@@ -14,6 +14,7 @@
     }
   }
 }
+@custom-variant banner (&:where(:root[data-banner="color"] *));
 @custom-variant colorful (&:where(:root:not([data-style="simple"]) *));
 
 :root {
@@ -199,18 +200,22 @@ body {
   }
 }
 
-/* The button that moves the tabs shows where they'd go. */
-:root:not([data-tabs="side"]) .tabs-to-top,
-:root[data-tabs="side"] .tabs-to-side {
-  display: none;
+/* Under a white banner, a strong fade would look like a second, blue one. */
+:root:not([data-banner="color"], [data-style="simple"]) header ~ main {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--page-tint) 30%, transparent),
+    transparent 16rem
+  );
 }
 
 /*
- * Tabs down the right side. The header stays at the top of the window, 4rem
- * tall, with the tabs in a column below it. Phones keep them across the top.
+ * Tabs down the right or left side. The header stays at the top of the window,
+ * 4rem tall, with the tabs in a column below it. Phones keep them across the
+ * top.
  */
 @media (min-width: 48rem) {
-  :root[data-tabs="side"] {
+  :root:is([data-tabs="side"], [data-tabs="left"]) {
     --side: 11rem;
 
     header {
@@ -261,7 +266,24 @@ body {
       }
     }
   }
-  :root[data-tabs="side"]:not([data-style="simple"]) .family-tabs a {
+  :root[data-tabs="left"] {
+    header ~ main {
+      padding-right: 1rem;
+      padding-left: calc(var(--side) + 1.5rem);
+    }
+    :is(.main-tabs, .family-tabs) {
+      right: auto;
+      left: 0;
+    }
+    .main-tabs {
+      border-right: 1px solid;
+      border-left: 0;
+      border-color: inherit;
+    }
+  }
+  :root:is([data-tabs="side"], [data-tabs="left"])[data-banner="color"]
+    .family-tabs
+    a {
     color: white;
     outline-color: white;
     border-color: transparent;

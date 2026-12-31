@@ -202,7 +202,12 @@ async function Schedules({
           )}
           {view === "students" ? (
             <>
-              <StudentView schedule={schedule} grade={grade} search={search} />
+              <StudentView
+                key={school.school_id}
+                schedule={schedule}
+                grade={grade}
+                search={search}
+              />
               <Moves user={user} schoolId={school.school_id} />
             </>
           ) : !view ? (

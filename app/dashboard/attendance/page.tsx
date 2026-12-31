@@ -55,6 +55,7 @@ async function ChartSection({ scope, user }: { scope: Scope; user: User }) {
   return (
     <AttendanceChart
       key={JSON.stringify(query)}
+      look={user.chart}
       initialQuery={query}
       initialResult={result}
       schools={schools.map(({ school_id, school_name }) => ({

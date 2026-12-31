@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { hasPeriods } from "../../lib/attendance-kinds";
-import { boxClass, linkClass, mutedClass } from "../grades/styles";
+import { linkClass } from "../grades/styles";
+import DataTable from "../lists/data-table";
 import {
   periodsOf,
   type Schedule,
   type ScheduledClass,
   studentScheduleHref,
 } from "./data";
-import { countStudents } from "./parts";
 
-/** How many students show at once. A grade or name narrows the rest down. */
+/** How many students show at once. The filters look through all of them. */
 const SHOWN = 100;
 
 /** Every student's classes, period by period. */
@@ -37,63 +37,55 @@ export default function StudentView({
   );
   if (students.length === 0) return <p>No students match.</p>;
 
-  const cellClass = "px-3 py-2 text-left align-top";
   return (
-    <>
-      <p className={`mb-3 ${mutedClass}`}>
-        {countStudents(students.length)}
-        {students.length > SHOWN &&
-          `. Showing the first ${SHOWN}: choose a grade or type a name to see the rest.`}
-      </p>
-      <div className={`overflow-x-auto ${boxClass}`}>
-        <table className="w-full min-w-[56rem] text-sm">
-          <caption className="sr-only">Classes by student and period</caption>
-          <thead className="border-b border-zinc-200 dark:border-zinc-800">
-            <tr>
-              <th scope="col" className={cellClass}>
-                Student
-              </th>
-              {periods.map((period) => (
-                <th key={period} scope="col" className={cellClass}>
-                  Period {period}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-            {students.slice(0, SHOWN).map((student) => {
-              const own = student.class_ids
-                .map((id) => classes.get(id))
-                .filter((item): item is ScheduledClass => !!item);
-              return (
-                <tr key={student.id}>
-                  <th scope="row" className={`font-normal ${cellClass}`}>
-                    <Link
-                      href={studentScheduleHref(student.id)}
-                      className={linkClass}
-                    >
-                      {student.name}
-                    </Link>
-                    <span className={`block ${mutedClass}`}>
-                      Grade {student.grade}
-                    </span>
-                  </th>
-                  {periods.map((period) => (
-                    <td key={period} className={cellClass}>
-                      {own.find((item) => item.period === period)
-                        ?.course_name ?? (
-                        <span className="font-medium text-amber-700 dark:text-amber-400">
-                          No class
-                        </span>
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </>
+    <DataTable
+      limit={SHOWN}
+      columns={[
+        { key: "student", label: "Student" },
+        { key: "grade", label: "Grade", type: "grade" },
+        ...periods.map((period) => ({
+          key: `period${period}`,
+          label: `Period ${period}`,
+          pick: true,
+          className: "align-top min-w-28",
+        })),
+      ]}
+      rows={students.map((student) => {
+        const own = student.class_ids
+          .map((id) => classes.get(id))
+          .filter((item): item is ScheduledClass => !!item);
+        const names = periods.map(
+          (period) =>
+            own.find((item) => item.period === period)?.course_name ??
+            "No class",
+        );
+        return {
+          id: student.id,
+          values: [student.name, student.grade, ...names],
+          cells: [
+            <Link
+              key="student"
+              href={studentScheduleHref(student.id)}
+              className={linkClass}
+            >
+              {student.name}
+            </Link>,
+            student.grade,
+            ...names.map((name, index) =>
+              name === "No class" ? (
+                <span
+                  key={index}
+                  className="font-medium text-amber-700 dark:text-amber-400"
+                >
+                  {name}
+                </span>
+              ) : (
+                name
+              ),
+            ),
+          ],
+        };
+      })}
+    />
   );
 }

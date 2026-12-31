@@ -1,9 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo } from "react";
 import { submitTo } from "../../../submit-form";
 import { formatGrade } from "../../students/[id]/grades";
 import { SaveMessage } from "../../users/access-fields";
+import { ColumnHeading } from "../../lists/data-table";
+import type { Column } from "../../lists/table-state";
+import { ListTools, useList } from "../../lists/use-list";
 import { saveGrades } from "../actions";
 import { type GradeTerm, type Scale, termLabels } from "../rules";
 import {
@@ -46,6 +50,37 @@ export default function GradesForm({
   const label = `${termLabels[term]} grade`;
   const isFinal = term === "final";
 
+  const columns = useMemo<Column[]>(
+    () => [
+      { key: "name", label: "Student" },
+      {
+        key: "calculated",
+        label: isFinal ? "Average" : "Calculated",
+        type: "number",
+      },
+      ...(isFinal
+        ? []
+        : [{ key: "missing", label: "Missing", type: "number" as const }]),
+      { key: "grade", label, type: "number" },
+    ],
+    [isFinal, label],
+  );
+  // By the saved grade, so a row doesn't jump away while someone types in it.
+  const rows = useMemo(
+    () =>
+      students.map((student) => ({
+        student,
+        values: [
+          student.name,
+          student.calculated,
+          ...(isFinal ? [] : [student.missing]),
+          student.grade,
+        ],
+      })),
+    [students, isFinal],
+  );
+  const { shown, total, tools } = useList(columns, rows);
+
   function fillCalculated() {
     edit(
       Object.fromEntries(
@@ -70,28 +105,32 @@ export default function GradesForm({
         <p>No students in this class.</p>
       ) : (
         <fieldset disabled={isPending} className="min-w-0">
+          <ListTools
+            tools={tools}
+            shown={shown.length}
+            total={total}
+            note={
+              canEdit
+                ? "Saving includes students you can't see here."
+                : undefined
+            }
+          />
           <div className="relative overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-zinc-200 dark:border-zinc-800">
                 <tr>
-                  {[
-                    "Student",
-                    isFinal ? "Average" : "Calculated",
-                    ...(isFinal ? [] : ["Missing"]),
-                    label,
-                  ].map((heading) => (
-                    <th
-                      key={heading}
-                      scope="col"
-                      className="py-2 pr-4 font-semibold whitespace-nowrap"
-                    >
-                      {heading}
-                    </th>
+                  {columns.map((column) => (
+                    <ColumnHeading
+                      key={column.key}
+                      column={column}
+                      tools={total > 1 ? tools : null}
+                      className="py-2 pr-4"
+                    />
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-                {students.map((student) => (
+                {shown.map(({ student }) => (
                   <tr key={student.id}>
                     <td className="py-2 pr-4">
                       <Link
@@ -116,9 +155,7 @@ export default function GradesForm({
                         <input
                           aria-label={`${label} for ${student.name}`}
                           inputMode="numeric"
-                          pattern={
-                            scale === "1-4" ? "[1-4]" : "100|[0-9]{1,2}"
-                          }
+                          pattern={scale === "1-4" ? "[1-4]" : "100|[0-9]{1,2}"}
                           title={
                             scale === "1-4"
                               ? "1, 2, 3 or 4"

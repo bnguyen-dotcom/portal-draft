@@ -1,37 +1,87 @@
 import Link from "next/link";
 import pg from "pg";
 import { query } from "../lib/db";
+import {
+  filterConditions,
+  type SqlColumn,
+  sortExpression,
+  toPatterns,
+} from "./lists/table-sql";
+import { type Column, emptyState, readState } from "./lists/table-state";
+import UrlSearch from "./lists/url-search";
+import UrlTable from "./lists/url-table";
 
 const ROW_LIMIT = 50;
 
 /** Lists the tables in the "public" schema and loads rows from one of them. */
-async function loadTable(requested: string | undefined) {
-  const { rows } = await query<{
-    table_name: string;
-    has_created_at: boolean;
-  }>(
-    `SELECT t.table_name, EXISTS (
-       SELECT 1 FROM information_schema.columns c
-       WHERE c.table_schema = t.table_schema AND c.table_name = t.table_name
-         AND c.column_name = 'created_at'
-     ) AS has_created_at
-     FROM information_schema.tables t
-     WHERE t.table_schema = 'public' ORDER BY t.table_name`,
+async function loadTable(
+  requested: string | undefined,
+  urlParams: Record<string, string | string[] | undefined>,
+) {
+  const { rows } = await query<{ table_name: string }>(
+    `SELECT table_name FROM information_schema.tables
+     WHERE table_schema = 'public' ORDER BY table_name`,
   );
   const tables = rows.map((row) => row.table_name);
 
   // Only names that really exist are used, so the URL can't inject SQL.
   const selected = tables.find((name) => name === requested) ?? tables[0];
-  if (!selected) return { tables, selected, result: null };
+  if (!selected) {
+    return { tables, selected, columns: [], state: emptyState, rows: null };
+  }
 
-  // Newest first where possible, so a record you just added is at the top.
-  const newestFirst = rows.find((row) => row.table_name === selected)
-    ?.has_created_at;
-  const orderBy = newestFirst ? "ORDER BY created_at DESC" : "";
-  const result = await query<Record<string, unknown>>(
-    `SELECT * FROM public.${pg.escapeIdentifier(selected)} ${orderBy} LIMIT ${ROW_LIMIT + 1}`,
+  const fields = await query<{ name: string; type: string }>(
+    `SELECT column_name AS name, data_type AS type
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1
+     ORDER BY ordinal_position`,
+    [selected],
   );
-  return { tables, selected, result };
+  // The same goes for columns. The "in_" keeps them apart from the URL's own
+  // names, such as "table" and "sort".
+  const sql: Record<string, SqlColumn> = {};
+  const columns = fields.rows.map(({ name, type }): Column => {
+    const id = `t.${pg.escapeIdentifier(name)}`;
+    const key = `in_${name}`;
+    if (
+      /^(smallint|integer|bigint|numeric|real|double precision)$/.test(type)
+    ) {
+      sql[key] = { sql: id, type: "number" };
+    } else if (type === "date") {
+      sql[key] = { sql: id, type: "date" };
+    } else if (type === "timestamp with time zone") {
+      // They're shown in UTC, so they're compared in UTC.
+      sql[key] = { sql: `(${id} AT TIME ZONE 'UTC')`, type: "date" };
+    } else {
+      sql[key] = { sql: `(${id})::text`, type: "text" };
+    }
+    return {
+      key,
+      label: name,
+      type: sql[key].type,
+      className: "max-w-xs truncate",
+    };
+  });
+
+  const state = readState(urlParams, columns);
+  const params: unknown[] = [toPatterns(state.search)];
+  const conditions = [
+    "t::text ILIKE ALL ($1::text[])",
+    ...filterConditions(state, sql, params),
+  ];
+  // Newest first where possible, so a record you just added is at the top.
+  const orderBy =
+    sortExpression(state, sql) ??
+    (columns.some(({ label }) => label === "created_at")
+      ? "t.created_at DESC"
+      : null);
+  const result = await query<Record<string, unknown>>(
+    `SELECT t.* FROM public.${pg.escapeIdentifier(selected)} t
+     WHERE ${conditions.join(" AND ")}
+     ${orderBy ? `ORDER BY ${orderBy}` : ""} LIMIT ${ROW_LIMIT + 1}`,
+    params,
+  );
+  return { tables, selected, columns, state, rows: result.rows };
 }
 
 function formatValue(value: unknown) {
@@ -42,8 +92,14 @@ function formatValue(value: unknown) {
   return String(value);
 }
 
-export default async function DatabaseView({ table }: { table?: string }) {
-  const data = await loadTable(table).catch((error: Error) => {
+export default async function DatabaseView({
+  table,
+  urlParams,
+}: {
+  table?: string;
+  urlParams: Record<string, string | string[] | undefined>;
+}) {
+  const data = await loadTable(table, urlParams).catch((error: Error) => {
     console.error("Database query failed:", error.message);
     return null;
   });
@@ -56,8 +112,8 @@ export default async function DatabaseView({ table }: { table?: string }) {
     );
   }
 
-  const { tables, selected, result } = data;
-  if (!result) {
+  const { tables, selected, columns, state } = data;
+  if (!data.rows || !selected) {
     return (
       <p className="text-zinc-600 dark:text-zinc-400">
         Connected, but the database has no tables yet.
@@ -65,8 +121,11 @@ export default async function DatabaseView({ table }: { table?: string }) {
     );
   }
 
-  const rows = result.rows.slice(0, ROW_LIMIT);
-  const hasMore = result.rows.length > ROW_LIMIT;
+  const rows = data.rows.slice(0, ROW_LIMIT);
+  const hasMore = data.rows.length > ROW_LIMIT;
+  const isNarrowed =
+    state.search !== "" || Object.keys(state.filters).length > 0;
+  const list = { path: "/dashboard/tables", keep: { table: selected }, state };
 
   return (
     <>
@@ -84,40 +143,28 @@ export default async function DatabaseView({ table }: { table?: string }) {
         ))}
       </nav>
 
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-zinc-200 dark:border-zinc-800">
-            <tr>
-              {result.fields.map((field) => (
-                <th
-                  key={field.name}
-                  scope="col"
-                  className="px-4 py-3 font-semibold whitespace-nowrap"
-                >
-                  {field.name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-            {rows.map((row, index) => (
-              <tr key={index}>
-                {result.fields.map((field) => (
-                  <td key={field.name} className="max-w-xs truncate px-4 py-3">
-                    {formatValue(row[field.name])}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <UrlSearch
+        key={`${selected} ${state.search}`}
+        {...list}
+        label="Search this table"
+      />
+      <UrlTable
+        key={selected}
+        {...list}
+        columns={columns}
+        rows={rows.map((row, index) => ({
+          id: String(index),
+          values: columns.map(({ label }) => formatValue(row[label])),
+        }))}
+      />
 
       <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
         {rows.length === 0
-          ? "This table is empty."
+          ? isNarrowed
+            ? "No rows match."
+            : "This table is empty."
           : hasMore
-            ? `Showing ${ROW_LIMIT} rows. This table has more.`
+            ? `Showing the first ${ROW_LIMIT} rows. There are more: filter a column to find them.`
             : `${rows.length} ${rows.length === 1 ? "row" : "rows"}`}
       </p>
     </>

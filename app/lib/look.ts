@@ -12,6 +12,7 @@ export const lookOptions = {
     gray: "Gray",
     custom: "Custom",
   },
+  banner: { white: "White", color: "My color" },
   style: { colorful: "Colorful", simple: "Simple" },
   theme: { system: "Same as my device", light: "Light", dark: "Dark" },
   font: {
@@ -36,12 +37,21 @@ export type Look = { [Part in LookPart]: keyof Options[Part] } & {
 };
 
 /** Where the tabs are. The button beside Settings moves them. */
-export type TabsPlace = "top" | "side";
+export const tabsPlaces = {
+  top: "Across the top",
+  // The first of the two sides, so its saved name doesn't say which.
+  side: "Right side",
+  left: "Left side",
+} as const;
+export type TabsPlace = keyof typeof tabsPlaces;
+export const isTabsPlace = (value: unknown): value is TabsPlace =>
+  typeof value === "string" && Object.hasOwn(tabsPlaces, value);
 
 export const lookParts = Object.keys(lookOptions) as LookPart[];
 
 export const defaultLook: Look = {
   color: "blue",
+  banner: "white",
   style: "colorful",
   theme: "system",
   font: "standard",
@@ -66,8 +76,28 @@ export function readLook(saved: unknown): Look {
   };
 }
 
-export const readTabs = (saved: unknown): TabsPlace =>
-  (saved as { tabs?: unknown } | null)?.tabs === "side" ? "side" : "top";
+export function readTabs(saved: unknown): TabsPlace {
+  const tabs = (saved as { tabs?: unknown } | null)?.tabs;
+  return isTabsPlace(tabs) ? tabs : "top";
+}
+
+/** How the attendance chart looks, which is kept with the rest. */
+export type ChartLook = {
+  hidden: boolean;
+  color: string;
+  /** The color to use when `color` is "Custom". */
+  custom: string;
+};
+
+export function readChart(saved: unknown): ChartLook {
+  const { hidden, color, custom } = ((saved as { chart?: unknown } | null)
+    ?.chart ?? {}) as Record<string, unknown>;
+  return {
+    hidden: hidden === true,
+    color: typeof color === "string" ? color.slice(0, 20) : "Blue",
+    custom: isHex(custom) ? custom : "#7c3aed",
+  };
+}
 
 const STORAGE_KEY = "portal-look";
 

@@ -4,12 +4,21 @@ import { Suspense } from "react";
 import { groups } from "../../lib/permissions";
 import { requireUser } from "../../lib/session";
 import { NoAccess } from "../allowed";
+import DataTable from "../lists/data-table";
+import type { Column } from "../lists/table-state";
 import { loadPeople, loadPlaces } from "./data";
 import InviteForm from "./invite-form";
 
 export const metadata: Metadata = {
   title: "Users | Portal",
 };
+
+const columns: Column[] = [
+  { key: "person", label: "Person" },
+  { key: "group", label: "Group", pick: true },
+  { key: "places", label: "Schools or students" },
+  { key: "access", label: "Access", pick: true },
+];
 
 async function People() {
   const user = await requireUser();
@@ -32,60 +41,51 @@ async function People() {
 
   return (
     <>
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-zinc-200 dark:border-zinc-800">
-            <tr>
-              {["Person", "Group", "Schools or students", "Access"].map((heading) => (
-                <th
-                  key={heading}
-                  scope="col"
-                  className="px-4 py-3 font-semibold"
+      <DataTable
+        columns={columns}
+        rows={people.map((person) => {
+          const group = person.group_name
+            ? groups[person.group_name].label
+            : "None yet";
+          const places =
+            person.group_name === "admin" || person.group_name === "district"
+              ? "All"
+              : (person.places ?? "None yet");
+          return {
+            id: person.user_id,
+            values: [
+              [person.full_name, person.username].filter(Boolean).join(" "),
+              group,
+              places,
+              person.is_active ? "On" : "Off",
+            ],
+            cells: [
+              <div key="person">
+                <Link
+                  href={`/dashboard/users/${person.user_id}`}
+                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
                 >
-                  {heading}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-            {people.map((person) => (
-              <tr key={person.user_id}>
-                <td className="px-4 py-3">
-                  <Link
-                    href={`/dashboard/users/${person.user_id}`}
-                    className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                  >
-                    {person.full_name ?? person.username}
-                  </Link>
-                  {person.user_id === user.id && " (you)"}
-                  {person.full_name && (
-                    <span className="block text-zinc-600 dark:text-zinc-400">
-                      {person.username}
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-3">
-                  {person.group_name
-                    ? groups[person.group_name].label
-                    : "None yet"}
-                  {Object.keys(person.overrides).length > 0 && (
-                    <span className="block text-zinc-600 dark:text-zinc-400">
-                      With exceptions
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-3">
-                  {person.group_name === "admin" ||
-                  person.group_name === "district"
-                    ? "All"
-                    : (person.places ?? "None yet")}
-                </td>
-                <td className="px-4 py-3">{person.is_active ? "On" : "Off"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                  {person.full_name ?? person.username}
+                </Link>
+                {person.user_id === user.id && " (you)"}
+                {person.full_name && (
+                  <span className="block text-zinc-600 dark:text-zinc-400">
+                    {person.username}
+                  </span>
+                )}
+              </div>,
+              <div key="group">
+                {group}
+                {Object.keys(person.overrides).length > 0 && (
+                  <span className="block text-zinc-600 dark:text-zinc-400">
+                    With exceptions
+                  </span>
+                )}
+              </div>,
+            ],
+          };
+        })}
+      />
       <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
         Accounts made in AWS show up here after they first sign in.
       </p>

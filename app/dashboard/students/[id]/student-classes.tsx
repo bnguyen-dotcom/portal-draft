@@ -4,6 +4,9 @@ import { canSeeSchedules, visibleClasses } from "../../../lib/access";
 import { query } from "../../../lib/db";
 import { can, type User } from "../../../lib/session";
 import { studentScheduleHref } from "../../schedules/data";
+import DataList from "../../lists/data-list";
+import DataTable from "../../lists/data-table";
+import type { Column } from "../../lists/table-state";
 import Card from "./card";
 import { formatGrade, summarizeCredits, type GradedClass } from "./grades";
 
@@ -71,38 +74,20 @@ async function loadClasses(studentId: string, user: User) {
 const formatLevel = (level: string) =>
   level === "K" ? "Kindergarten" : `Grade ${level}`;
 
-function Table({ headings, rows }: { headings: string[]; rows: ReactNode[][] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-zinc-200 dark:border-zinc-800">
-          <tr>
-            {headings.map((heading) => (
-              <th
-                key={heading}
-                scope="col"
-                className="py-2 pr-4 font-semibold whitespace-nowrap"
-              >
-                {heading}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
-          {rows.map((cells, row) => (
-            <tr key={row}>
-              {cells.map((cell, column) => (
-                <td key={column} className="py-2 pr-4 whitespace-nowrap">
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+const scheduleColumns: Column[] = [
+  { key: "period", label: "Period", type: "number", pick: true },
+  { key: "class", label: "Class" },
+  { key: "teacher", label: "Teacher" },
+  { key: "room", label: "Room" },
+];
+
+const gradeColumns: Column[] = [
+  { key: "class", label: "Class" },
+  { key: "teacher", label: "Teacher" },
+  { key: "fall", label: "Fall", type: "number" },
+  { key: "spring", label: "Spring", type: "number" },
+  { key: "final", label: "Final", type: "number" },
+];
 
 function Schedule({ classes }: { classes: StudentClass[] }) {
   // Elementary classes have no periods: one teacher and room for every subject.
@@ -121,14 +106,13 @@ function Schedule({ classes }: { classes: StudentClass[] }) {
     );
   }
   return (
-    <Table
-      headings={["Period", "Class", "Teacher", "Room"]}
-      rows={classes.map((item) => [
-        item.period ?? "—",
-        item.course_name,
-        item.teacher,
-        item.room ?? "—",
-      ])}
+    <DataTable
+      inCard
+      columns={scheduleColumns}
+      rows={classes.map((item) => ({
+        id: item.class_id,
+        values: [item.period, item.course_name, item.teacher, item.room],
+      }))}
     />
   );
 }
@@ -151,10 +135,12 @@ const DownloadLink = ({
 
 function Comments({ classes }: { classes: StudentClass[] }) {
   const comments = classes.flatMap((item) =>
-    ([
-      ["Fall", item.fall_comment],
-      ["Spring", item.spring_comment],
-    ] as const).flatMap(([term, comment]) =>
+    (
+      [
+        ["Fall", item.fall_comment],
+        ["Spring", item.spring_comment],
+      ] as const
+    ).flatMap(([term, comment]) =>
       comment ? [{ ...item, term, comment }] : [],
     ),
   );
@@ -162,21 +148,41 @@ function Comments({ classes }: { classes: StudentClass[] }) {
   return (
     <>
       <h3 className="mt-6 mb-2 font-semibold">Teacher comments</h3>
-      <ul className="flex flex-col gap-3 text-sm">
-        {comments.map(({ class_id, course_name, teacher, term, comment }) => (
-          <li key={`${class_id} ${term}`} className="break-words">
-            <span className="block text-zinc-600 dark:text-zinc-400">
-              {course_name} · {term} · {teacher}
-            </span>
-            {comment}
-          </li>
-        ))}
-      </ul>
+      <DataList
+        className="flex flex-col gap-3 text-sm"
+        itemClassName="break-words"
+        columns={[
+          { key: "class", label: "Class", pick: true },
+          { key: "term", label: "Term", pick: true },
+          { key: "teacher", label: "Teacher", pick: true },
+          { key: "comment", label: "Comment" },
+        ]}
+        rows={comments.map(
+          ({ class_id, course_name, teacher, term, comment }) => ({
+            id: `${class_id} ${term}`,
+            values: [course_name, term, teacher, comment],
+            item: (
+              <>
+                <span className="block text-zinc-600 dark:text-zinc-400">
+                  {course_name} · {term} · {teacher}
+                </span>
+                {comment}
+              </>
+            ),
+          }),
+        )}
+      />
     </>
   );
 }
 
-function Credits({ label, classes }: { label: string; classes: GradedClass[] }) {
+function Credits({
+  label,
+  classes,
+}: {
+  label: string;
+  classes: GradedClass[];
+}) {
   const summary = summarizeCredits(classes);
   if (!summary) return null;
   return (
@@ -330,6 +336,23 @@ export async function StudentGrades({
     ) : (
       item.course_name
     );
+  const toGradeRow = (item: StudentClass) => ({
+    id: item.class_id,
+    values: [
+      item.course_name,
+      item.teacher,
+      item.fall_grade,
+      item.spring_grade,
+      item.final_grade,
+    ],
+    cells: [
+      <div key="class">{className(item)}</div>,
+      item.teacher,
+      formatGrade(item.fall_grade, item.grading_scale),
+      formatGrade(item.spring_grade, item.grading_scale),
+      formatGrade(item.final_grade, item.grading_scale),
+    ],
+  });
   const reportCard = (year: string) =>
     `/dashboard/students/${studentId}/report-card?year=${year}`;
   const data = await loadCurrent({ studentId, user });
@@ -342,15 +365,10 @@ export async function StudentGrades({
       <Card title="Grades">
         <Credits label="High school so far" classes={classes} />
         {currentClasses.length > 0 ? (
-          <Table
-            headings={["Class", "Teacher", "Fall", "Spring", "Final"]}
-            rows={currentClasses.map((item) => [
-              className(item),
-              item.teacher,
-              formatGrade(item.fall_grade, item.grading_scale),
-              formatGrade(item.spring_grade, item.grading_scale),
-              formatGrade(item.final_grade, item.grading_scale),
-            ])}
+          <DataTable
+            inCard
+            columns={gradeColumns}
+            rows={currentClasses.map(toGradeRow)}
           />
         ) : (
           <p>No grades for this school year.</p>
@@ -386,15 +404,10 @@ export async function StudentGrades({
               >
                 <Credits label="This year" classes={yearClasses} />
                 {yearClasses.length > 0 ? (
-                  <Table
-                    headings={["Class", "Teacher", "Fall", "Spring", "Final"]}
-                    rows={yearClasses.map((item) => [
-                      className(item),
-                      item.teacher,
-                      formatGrade(item.fall_grade, item.grading_scale),
-                      formatGrade(item.spring_grade, item.grading_scale),
-                      formatGrade(item.final_grade, item.grading_scale),
-                    ])}
+                  <DataTable
+                    inCard
+                    columns={gradeColumns}
+                    rows={yearClasses.map(toGradeRow)}
                   />
                 ) : (
                   <p className="text-sm">No grades recorded.</p>

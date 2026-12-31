@@ -1,4 +1,8 @@
-import { canSeeStudent, visibleClasses, visibleStudents } from "../../lib/access";
+import {
+  canSeeStudent,
+  visibleClasses,
+  visibleStudents,
+} from "../../lib/access";
 import { query } from "../../lib/db";
 import { today } from "../../lib/school-calendar";
 import { can, type User } from "../../lib/session";
@@ -166,6 +170,8 @@ export async function loadComments(user: User, classId: string, term: Term) {
 export type Change = {
   change_id: string;
   changed_at: string;
+  /** The same day, to sort by. */
+  changed_on: string;
   item: string;
   old_value: string | null;
   new_value: string | null;
@@ -212,7 +218,9 @@ export async function loadStudentGrades(
     query<Change>(
       `SELECT change_id, item, old_value, new_value, reason, changed_by,
          to_char(changed_at AT TIME ZONE 'America/Los_Angeles',
-           'Mon DD, YYYY HH12:MI AM') AS changed_at
+           'Mon DD, YYYY HH12:MI AM') AS changed_at,
+         to_char(changed_at AT TIME ZONE 'America/Los_Angeles', 'YYYY-MM-DD')
+           AS changed_on
        FROM public.grade_changes WHERE class_id = $1 AND student_uuid = $2
        ORDER BY change_id DESC LIMIT 200`,
       [classId, studentId],

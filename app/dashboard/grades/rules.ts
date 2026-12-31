@@ -65,7 +65,9 @@ export function calculateGrade(
     possible += scale === "percent" ? points : 1;
   }
   if (possible === 0) return null;
-  return Math.round(scale === "percent" ? (earned / possible) * 100 : earned / possible);
+  return Math.round(
+    scale === "percent" ? (earned / possible) * 100 : earned / possible,
+  );
 }
 
 /** Averages fall and spring for the final grade, or null without both. */
@@ -78,6 +80,18 @@ export function formatScore(score: Score, scale: Scale, points: number) {
   if (score === "missing") return "Missing";
   if (score === "excused") return "Excused";
   return scale === "1-4" ? `${score} out of 4` : `${score} / ${points}`;
+}
+
+/** The number in a score, or null if there isn't one. */
+export const scoreNumber = (score: Score) =>
+  score === "" || score === "missing" || score === "excused"
+    ? null
+    : Number(score);
+
+export function scoreStatus(score: Score) {
+  if (score === "") return "Not graded yet";
+  if (score === "missing") return "Missing";
+  return score === "excused" ? "Excused" : "Graded";
 }
 
 export type TermState = "open" | "closed" | "upcoming" | "unset";

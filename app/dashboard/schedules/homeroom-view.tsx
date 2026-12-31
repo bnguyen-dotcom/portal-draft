@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { can, type User } from "../../lib/session";
 import { boxClass, linkClass, mutedClass } from "../grades/styles";
+import DataList from "../lists/data-list";
 import { studentPath } from "../students/[id]/student-tabs";
 import AssignForm, { type Column } from "./assign-form";
 import { type Schedule, scheduleHref } from "./data";
@@ -83,7 +84,12 @@ export default function HomeroomView({
           schoolId={schoolId}
           canEdit={canEdit}
           columns={[
-            toColumn("", "Not assigned", countStudents(waiting.length), waiting),
+            toColumn(
+              "",
+              "Not assigned",
+              countStudents(waiting.length),
+              waiting,
+            ),
             ...homerooms
               .filter((room) => room.grades.includes(grade))
               .map((room) => {
@@ -118,45 +124,60 @@ export default function HomeroomView({
           {homerooms.length === 0 ? (
             <p>No teachers have classes this year.</p>
           ) : (
-            <ul
+            <DataList
+              key={schoolId}
               className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`}
-            >
-              {homerooms.map((room) => (
-                <li
-                  key={room.teacher_id}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
-                >
-                  <span className="min-w-0">
-                    <span className="font-medium">{room.name}</span>
-                    <span className={`block ${mutedClass}`}>
-                      {room.grades.length === 0 && "No students yet · "}
-                      {room.grades.map((item) => (
-                        <span key={item}>
-                          <Link
-                            href={scheduleHref(schoolId, {
-                              view: "elementary",
-                              grade: item,
-                            })}
-                            className={linkClass}
-                          >
-                            {gradeLabel(item)}
-                          </Link>
-                          {" · "}
-                        </span>
-                      ))}
-                      {describe(room)}
+              itemClassName="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+              columns={[
+                { key: "teacher", label: "Teacher" },
+                { key: "grade", label: "Grade", type: "grade" },
+                { key: "room", label: "Room" },
+                { key: "students", label: "Students", type: "number" },
+                { key: "seats", label: "Seats", type: "number" },
+              ]}
+              rows={homerooms.map((room) => ({
+                id: room.teacher_id,
+                values: [
+                  room.name,
+                  room.grades.join(", "),
+                  room.room,
+                  room.students.length,
+                  room.seats,
+                ],
+                item: (
+                  <>
+                    <span className="min-w-0">
+                      <span className="font-medium">{room.name}</span>
+                      <span className={`block ${mutedClass}`}>
+                        {room.grades.length === 0 && "No students yet · "}
+                        {room.grades.map((item) => (
+                          <span key={item}>
+                            <Link
+                              href={scheduleHref(schoolId, {
+                                view: "elementary",
+                                grade: item,
+                              })}
+                              className={linkClass}
+                            >
+                              {gradeLabel(item)}
+                            </Link>
+                            {" · "}
+                          </span>
+                        ))}
+                        {describe(room)}
+                      </span>
                     </span>
-                  </span>
-                  {canEdit && room.is_active && (
-                    <SeatsForm
-                      save={saveSeats.bind(null, schoolId, room.teacher_id)}
-                      name={room.name}
-                      seats={room.seats}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
+                    {canEdit && room.is_active && (
+                      <SeatsForm
+                        save={saveSeats.bind(null, schoolId, room.teacher_id)}
+                        name={room.name}
+                        seats={room.seats}
+                      />
+                    )}
+                  </>
+                ),
+              }))}
+            />
           )}
           <section className={`mt-6 p-5 ${boxClass}`}>
             <h2 className="mb-3 text-lg font-semibold">Not assigned</h2>
@@ -173,9 +194,9 @@ export default function HomeroomView({
                       <li key={item}>
                         <Link
                           href={scheduleHref(schoolId, {
-                              view: "elementary",
-                              grade: item,
-                            })}
+                            view: "elementary",
+                            grade: item,
+                          })}
                           className={linkClass}
                         >
                           {gradeLabel(item)}

@@ -1,43 +1,30 @@
 import { visibleSchools } from "../lib/access";
 import { query } from "../lib/db";
 import { can, type User } from "../lib/session";
+import type { Column } from "./lists/table-state";
 
-/** The student list's filters. Each name is also its name in the URL. */
-export const filterLabels = {
-  school: "School",
-  grade: "Grade",
-  status: "Status",
-  gender: "Gender",
-  language: "Home language",
-} as const;
+/** The student list's columns. Each key is also its name in the URL. */
+export const studentColumns = [
+  { key: "name", label: "Name" },
+  { key: "id", label: "Student ID" },
+  { key: "school", label: "School", pick: true },
+  { key: "grade", label: "Grade", type: "grade" },
+  { key: "status", label: "Status", pick: true },
+] satisfies Column[];
 
-export type FilterName = keyof typeof filterLabels;
-export type Filters = Partial<Record<FilterName, string>>;
-export type FilterOptions = Record<
-  FilterName,
-  { value: string; label: string }[]
->;
+/** Filters about details that aren't in the list. */
+const personalColumns = [
+  { key: "gender", label: "Gender", pick: true },
+  { key: "language", label: "Home language", pick: true },
+] satisfies Column[];
 
-export const filterNames = Object.keys(filterLabels) as FilterName[];
+type FilterName = "school" | "grade" | "status" | "gender" | "language";
 
 /** Filtering by a personal detail would reveal it, so it needs permission. */
-export const filtersFor = (user: User) =>
+export const columnsFor = (user: User): Column[] =>
   can(user, "personal")
-    ? filterNames
-    : filterNames.filter((name) => name !== "gender" && name !== "language");
-
-/** Picks the filters out of the page's URL, ignoring anything else. */
-export function readFilters(
-  user: User,
-  searchParams: Record<string, string | string[] | undefined>,
-) {
-  const filters: Filters = {};
-  for (const name of filtersFor(user)) {
-    const value = searchParams[name];
-    if (typeof value === "string" && value) filters[name] = value.slice(0, 100);
-  }
-  return filters;
-}
+    ? [...studentColumns, ...personalColumns]
+    : studentColumns;
 
 /** Sorts grades in school order: K, 1, 2 … 12. */
 export function compareGrades(a: string, b: string) {
@@ -47,8 +34,8 @@ export function compareGrades(a: string, b: string) {
   );
 }
 
-/** Loads the choices for each filter from the values that are in use. */
-export async function loadFilterOptions(user: User): Promise<FilterOptions> {
+/** The person's columns, with the values that are in use to tick. */
+export async function loadColumns(user: User): Promise<Column[]> {
   const params: unknown[] = [];
   const { rows } = await query<{
     filter: FilterName;
@@ -66,22 +53,16 @@ export async function loadFilterOptions(user: User): Promise<FilterOptions> {
        WHERE home_language IS NOT NULL`,
     params,
   );
-
-  const options: FilterOptions = {
-    school: [],
-    grade: [],
-    status: [],
-    gender: [],
-    language: [],
-  };
-  for (const { filter, value, label } of rows) {
-    options[filter].push({ value, label });
-  }
-  for (const name of filterNames) {
-    options[name].sort((a, b) =>
-      a.label.localeCompare(b.label, "en", { numeric: true }),
-    );
-  }
-  options.grade.sort((a, b) => compareGrades(a.value, b.value));
-  return options;
+  return columnsFor(user).map((column) => {
+    if (!column.pick && column.type !== "grade") return column;
+    const options = rows
+      .filter(({ filter }) => filter === column.key)
+      .map(({ value, label }) => ({ value, label }))
+      .sort((a, b) =>
+        column.type === "grade"
+          ? compareGrades(a.value, b.value)
+          : a.label.localeCompare(b.label, "en", { numeric: true }),
+      );
+    return { ...column, options };
+  });
 }

@@ -75,7 +75,10 @@ export default function Tabs({
     return !permission || permissions.includes(permission);
   });
   return (
-    <nav aria-label="Main" className="main-tabs mx-auto max-w-5xl overflow-x-auto">
+    <nav
+      aria-label="Main"
+      className="main-tabs mx-auto max-w-5xl overflow-x-auto"
+    >
       <ul className="flex gap-1">
         {allowed.map(({ label, href, sections }) => {
           const isActive =
@@ -93,10 +96,10 @@ export default function Tabs({
                 aria-current={
                   pathname === href ? "page" : isActive ? "true" : undefined
                 }
-                className={`flex h-11 items-center border-b-2 px-4 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 colorful:focus-visible:outline-white ${
+                className={`flex h-11 items-center border-b-2 px-4 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 banner:focus-visible:outline-white ${
                   isActive
-                    ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400 colorful:border-white colorful:text-white"
-                    : "border-transparent text-zinc-600 hover:border-zinc-300 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-50 colorful:text-white/85 colorful:hover:border-white/50 colorful:hover:text-white"
+                    ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400 banner:border-white banner:text-white"
+                    : "border-transparent text-zinc-600 hover:border-zinc-300 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-50 banner:text-white/85 banner:hover:border-white/50 banner:hover:text-white"
                 }`}
               >
                 {label}

@@ -7,9 +7,17 @@ import { query } from "../../lib/db";
 import { isFamily } from "../../lib/permissions";
 import { can, requireUser, type User } from "../../lib/session";
 import { NoAccess, setupMessage } from "../allowed";
+import DataList from "../lists/data-list";
+import type { Column } from "../lists/table-state";
 import { type ClassRow, loadClasses } from "./data";
 import { failed, LoadError } from "./parts";
-import { boxClass, inputClass, linkClass, mutedClass, secondaryClass } from "./styles";
+import {
+  boxClass,
+  inputClass,
+  linkClass,
+  mutedClass,
+  secondaryClass,
+} from "./styles";
 
 export const metadata: Metadata = {
   title: "Grades | Portal",
@@ -26,6 +34,16 @@ async function loadSchools(user: User) {
   return rows;
 }
 
+const classColumns = (showTeacher: boolean): Column[] => [
+  { key: "class", label: "Class" },
+  { key: "period", label: "Period", type: "number", pick: true },
+  showTeacher
+    ? { key: "teacher", label: "Teacher" }
+    : { key: "school", label: "School", pick: true },
+  { key: "students", label: "Students", type: "number" },
+  { key: "assignments", label: "Assignments", type: "number" },
+];
+
 function ClassList({
   classes,
   showTeacher,
@@ -35,36 +53,46 @@ function ClassList({
 }) {
   if (classes.length === 0) return <p>No classes this year.</p>;
   return (
-    <ul className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`}>
-      {classes.map((item) => (
-        <li
-          key={item.class_id}
-          className="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-3"
-        >
-          <span className="min-w-0">
-            <Link
-              href={`/dashboard/grades/${item.class_id}`}
-              className={linkClass}
-            >
-              {item.course_name}
-            </Link>
-            <span className={`block ${mutedClass}`}>
-              {[
-                item.period !== null && `Period ${item.period}`,
-                showTeacher ? item.teacher : item.school_name,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+    <DataList
+      className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`}
+      itemClassName="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-3"
+      columns={classColumns(showTeacher)}
+      rows={classes.map((item) => ({
+        id: item.class_id,
+        values: [
+          item.course_name,
+          item.period,
+          showTeacher ? item.teacher : item.school_name,
+          item.students,
+          item.assignments,
+        ],
+        item: (
+          <>
+            <span className="min-w-0">
+              <Link
+                href={`/dashboard/grades/${item.class_id}`}
+                className={linkClass}
+              >
+                {item.course_name}
+              </Link>
+              <span className={`block ${mutedClass}`}>
+                {[
+                  item.period !== null && `Period ${item.period}`,
+                  showTeacher ? item.teacher : item.school_name,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </span>
-          </span>
-          <span className={mutedClass}>
-            {item.students} {item.students === 1 ? "student" : "students"} ·{" "}
-            {item.assignments}{" "}
-            {item.assignments === 1 ? "assignment" : "assignments"}
-          </span>
-        </li>
-      ))}
-    </ul>
+            <span className={mutedClass}>
+              {item.students} {item.students === 1 ? "student" : "students"} ·{" "}
+              {item.assignments}{" "}
+              {item.assignments === 1 ? "assignment" : "assignments"}
+            </span>
+          </>
+        ),
+      }))}
+    />
   );
 }
 
@@ -135,7 +163,7 @@ async function Classes({
       {!school ? (
         <p>Choose a school to see its classes.</p>
       ) : classes ? (
-        <ClassList classes={classes} showTeacher />
+        <ClassList key={school.school_id} classes={classes} showTeacher />
       ) : (
         <LoadError />
       )}

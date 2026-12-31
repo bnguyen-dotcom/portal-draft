@@ -5,7 +5,8 @@ import { Suspense } from "react";
 import { isFamily } from "../../lib/permissions";
 import { can, requireUser } from "../../lib/session";
 import Allowed, { NoAccess } from "../allowed";
-import { readFilters } from "../student-filters";
+import { readPage, readState } from "../lists/table-state";
+import { columnsFor } from "../student-filters";
 import StudentList from "../student-list";
 
 export const metadata: Metadata = {
@@ -20,13 +21,11 @@ async function Students({
   if (!can(user, "students")) return <NoAccess />;
 
   const urlParams = await searchParams;
-  const { q, page } = urlParams;
   return (
     <StudentList
       user={user}
-      search={typeof q === "string" ? q.trim().slice(0, 100) : ""}
-      filters={readFilters(user, urlParams)}
-      page={/^[1-9]\d{0,5}$/.test(String(page)) ? Number(page) : 1}
+      state={readState(urlParams, columnsFor(user))}
+      page={readPage(urlParams.page)}
     />
   );
 }
