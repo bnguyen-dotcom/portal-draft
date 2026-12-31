@@ -90,6 +90,13 @@ export const permissions = {
     needs: ["students"],
     defaults: ["district", "office", "teacher", ...families],
   },
+  behavior: {
+    label: "Behavior and support",
+    hint: "Referrals, suspensions and interventions in Reports",
+    needs: ["students"],
+    defaults: ["district", "office"],
+    never: families,
+  },
   documents: {
     label: "Documents",
     hint: "Files uploaded for a student",

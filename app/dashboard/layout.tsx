@@ -5,6 +5,7 @@ import { canSeeSchedules } from "../lib/access";
 import { isFamily } from "../lib/permissions";
 import { getUser } from "../lib/session";
 import ApplyLook from "./apply-look";
+import { canSeeReports } from "./reports/data";
 import Tabs from "./tabs";
 import TabsMenu from "./tabs-menu";
 
@@ -16,6 +17,7 @@ async function AllowedTabs() {
     <Tabs
       permissions={hasTabs ? [...user.permissions] : []}
       seesSchedules={!!user && canSeeSchedules(user)}
+      seesReports={!!user && canSeeReports(user)}
       isAdmin={user?.group === "admin"}
     />
   );

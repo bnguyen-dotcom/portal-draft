@@ -11,6 +11,7 @@ type Tab = {
   permission?: Permission;
   adminOnly?: boolean;
   schedulesOnly?: boolean;
+  reportsOnly?: boolean;
 };
 
 const tabs: Tab[] = [
@@ -51,6 +52,12 @@ const tabs: Tab[] = [
     sections: ["/dashboard/schedules"],
   },
   {
+    label: "Reports",
+    href: "/dashboard/reports",
+    reportsOnly: true,
+    sections: ["/dashboard/reports"],
+  },
+  {
     label: "Users",
     href: "/dashboard/users",
     adminOnly: true,
@@ -62,17 +69,20 @@ const tabs: Tab[] = [
 export default function Tabs({
   permissions,
   seesSchedules,
+  seesReports,
   isAdmin,
 }: {
   permissions: Permission[];
   seesSchedules: boolean;
+  seesReports: boolean;
   isAdmin: boolean;
 }) {
   const pathname = usePathname();
-  const allowed = tabs.filter(({ permission, adminOnly, schedulesOnly }) => {
-    if (adminOnly) return isAdmin;
-    if (schedulesOnly) return seesSchedules;
-    return !permission || permissions.includes(permission);
+  const allowed = tabs.filter((tab) => {
+    if (tab.adminOnly) return isAdmin;
+    if (tab.schedulesOnly) return seesSchedules;
+    if (tab.reportsOnly) return seesReports;
+    return !tab.permission || permissions.includes(tab.permission);
   });
   return (
     <nav
