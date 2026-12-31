@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { visibleSchools, visibleStudents } from "../../lib/access";
 import { query } from "../../lib/db";
 import { isFamily } from "../../lib/permissions";
@@ -46,12 +47,13 @@ export type CalendarData = {
   notice: Notice;
 };
 
-const bells = `sc.bell_schedule, sc.first_class_at::text, sc.class_minutes,
+export const bells = `sc.bell_schedule, sc.first_class_at::text, sc.class_minutes,
   sc.passing_minutes, sc.lunch_minutes, sc.lunch_after`;
 const rowTimes = `CASE WHEN c.period IS NULL THEN sc.day_rows
   WHEN sc.bell_source = 'rows' THEN sc.period_rows END AS rows`;
 
-async function loadClasses(user: User, studentId?: string) {
+// The clock and the calendar are on the same page, so these load once for both.
+export const loadClasses = cache(async (user: User, studentId?: string) => {
   if (!can(user, "grades")) return [];
   const { scope } = user;
   if (scope.type === "classes") {
@@ -95,7 +97,7 @@ async function loadClasses(user: User, studentId?: string) {
     params,
   );
   return rows;
-}
+});
 
 /** This year's assignments: a student's own, or the ones a teacher gave. */
 async function loadWork(user: User, studentId?: string): Promise<Work[]> {
@@ -178,7 +180,7 @@ const oneDistrict = (user: User, params: unknown[]) => `(
   SELECT min(district_id) FROM (${districtsOf(user, params)}) d
   HAVING count(DISTINCT district_id) = 1)`;
 
-async function loadNames(user: User) {
+export const loadNames = cache(async (user: User) => {
   const params: unknown[] = [];
   const { rows } = await query<{ day: string; label: string }>(
     `SELECT day::text, label FROM public.days_off
@@ -186,7 +188,7 @@ async function loadNames(user: User) {
     params,
   );
   return Object.fromEntries(rows.map(({ day, label }) => [day, label]));
-}
+});
 
 /** Events at this person's schools, or at their children's. */
 async function loadEvents(user: User, studentId?: string) {
@@ -232,7 +234,7 @@ async function loadEvents(user: User, studentId?: string) {
 }
 
 /** Every school year on record, since people can look back at any month. */
-async function loadYears(user: User) {
+export const loadYears = cache(async (user: User) => {
   const params: unknown[] = [];
   const { rows } = await query<SchoolYear>(
     `SELECT school_year AS name, array_agg(day::text ORDER BY day) AS days
@@ -242,7 +244,7 @@ async function loadYears(user: User) {
     params,
   );
   return rows;
-}
+});
 
 async function loadBirthday(user: User) {
   if (user.group !== "student" || user.scope.type !== "family") {

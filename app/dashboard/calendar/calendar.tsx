@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
-import { type BellRow, isFor, rowName, rowTime } from "../schools/bell-rows";
+import { rowName, rowTime } from "../schools/bell-rows";
 import Announcements from "./announcements";
 import type { CalendarData, ScheduledClass } from "./data";
 import {
@@ -12,11 +12,17 @@ import {
   createCalendar,
   formatDay,
   listEvents,
-  meets,
   periodStart,
   periodTime,
   weekdayOf,
 } from "./days";
+import {
+  breaksFor,
+  classesOn,
+  isForClass,
+  type Meeting,
+  toMinutes,
+} from "./timetable";
 import EventLabel, { eventColors, icons } from "./event-label";
 
 const views = { day: "Day", week: "Week", month: "Month" } as const;
@@ -32,48 +38,6 @@ const longDay = (day: string) =>
   formatDay(day, { weekday: "long", month: "long", day: "numeric" });
 const shortDay = (day: string) =>
   formatDay(day, { weekday: "short", month: "short", day: "numeric" });
-
-type Meeting = { student: string; allDay: boolean; classes: ScheduledClass[] };
-
-/** The classes that meet on a date, for each child. */
-function classesOn(
-  calendar: SchoolCalendar,
-  classes: ScheduledClass[],
-  day: string,
-): Meeting[] {
-  const schoolDay = calendar.schoolDay(day);
-  if (!schoolDay) return [];
-  const meetings = new Map<string, Meeting>();
-  for (const item of classes) {
-    if (item.school_year !== schoolDay.schoolYear) continue;
-    if (item.period !== null && !meets(item, item.period, schoolDay.index)) {
-      continue;
-    }
-    const allDay = item.period === null;
-    const key = `${item.student} ${allDay}`;
-    const meeting = meetings.get(key) ?? {
-      student: item.student,
-      allDay,
-      classes: [],
-    };
-    meeting.classes.push(item);
-    meetings.set(key, meeting);
-  }
-  return [...meetings.values()];
-}
-
-const toMinutes = (time: string) =>
-  Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-
-const isForClass = (row: BellRow, { grades }: ScheduledClass) =>
-  grades.length === 0 || grades.some((grade) => isFor(row, grade));
-
-/** Lunch, recess and so on, for the grades in these classes. */
-const breaksFor = (classes: ScheduledClass[]) =>
-  (classes[0].rows ?? []).filter(
-    (row) =>
-      row.period === null && classes.some((item) => isForClass(row, item)),
-  );
 
 /** Classes in the order they meet, with lunch and breaks between them. */
 function timetable(classes: ScheduledClass[]) {

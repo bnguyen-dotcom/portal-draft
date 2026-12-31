@@ -5,6 +5,7 @@ import { isFamily } from "../lib/permissions";
 import { requireUser } from "../lib/session";
 import { setupMessage } from "./allowed";
 import CalendarCard from "./calendar/calendar-card";
+import ClockCard from "./clock/clock-card";
 import FamilyHome from "./family-home";
 import { canAdd, forms } from "./forms";
 import HomeSummary from "./home-summary";
@@ -26,7 +27,12 @@ async function HomeContent() {
       <h1 className="text-3xl font-semibold tracking-tight break-words">
         Welcome, {user.username}
       </h1>
-      {!message && <CalendarCard user={user} />}
+      {!message && (
+        <>
+          <ClockCard user={user} />
+          <CalendarCard user={user} />
+        </>
+      )}
       <Suspense fallback={<p className="mt-8">Loading totals…</p>}>
         {message ? (
           <p className="mt-8">{message}</p>

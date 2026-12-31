@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { isFamily } from "../../../../lib/permissions";
 import CalendarCard from "../../../calendar/calendar-card";
+import ClockCard from "../../../clock/clock-card";
 import Card from "../card";
 import StudentChanges from "../student-changes";
 import StudentDashboard from "../student-dashboard";
@@ -20,7 +21,12 @@ export default function OverviewPage({
       tab=""
       render={(id, user) => (
         <>
-          {isFamily(user.group) && <CalendarCard user={user} studentId={id} />}
+          {isFamily(user.group) && (
+            <>
+              <ClockCard user={user} studentId={id} />
+              <CalendarCard user={user} studentId={id} />
+            </>
+          )}
           <Suspense
             fallback={
               <Card title="To do">
