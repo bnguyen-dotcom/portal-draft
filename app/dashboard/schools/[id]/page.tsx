@@ -11,6 +11,8 @@ import BarList from "../../bar-list";
 import { type Bells, formatClock } from "../../calendar/days";
 import { linkClass, mutedClass } from "../../grades/styles";
 import { canChangeTimes } from "../../schedules/access";
+import FilterButton from "../../lists/filter-button";
+import { sizeQuery } from "../../lists/page-size";
 import { readSize } from "../../lists/read-size";
 import { readPage, readState, type TableState } from "../../lists/table-state";
 import { columnsFor, compareGrades, loadColumns } from "../../student-filters";
@@ -185,6 +187,7 @@ async function SchoolDetails({
     District: school.district_name,
     "School ID": school.school_id,
   };
+  const path = `/dashboard/schools/${encodeURIComponent(id)}`;
   const cardClass =
     "rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950";
 
@@ -224,12 +227,20 @@ async function SchoolDetails({
       />
       {can(user, "students") && (
         <section className="mt-10">
-          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="text-xl font-semibold">Students</h2>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <h2 className="mr-4 text-xl font-semibold">Students</h2>
+            {hasStudents && (
+              <FilterButton
+                path={path}
+                state={state}
+                columns={columns}
+                keep={sizeQuery(students.size)}
+              />
+            )}
             {hasStudents && (
               <Link
                 href={listHref({ filters: { school: [id] } })}
-                className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
+                className="ml-auto text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
                 Search these students by name
               </Link>
@@ -243,7 +254,7 @@ async function SchoolDetails({
               data={students}
               columns={columns}
               state={state}
-              path={`/dashboard/schools/${encodeURIComponent(id)}`}
+              path={path}
             />
           )}
         </section>
