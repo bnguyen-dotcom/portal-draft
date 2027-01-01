@@ -205,12 +205,14 @@ export async function findMessageFile(user: User, fileId: string) {
   return rows[0] ?? null;
 }
 
+/** How many conversations have something new, and the newest such message. */
 export async function countUnread(user: User) {
-  const { rows } = await query<{ unread: number }>(
-    `SELECT count(DISTINCT m.thread_id)::int AS unread
+  const { rows } = await query<{ unread: number; latest: number }>(
+    `SELECT count(DISTINCT m.thread_id)::int AS unread,
+       coalesce(max(m.message_id), 0)::float8 AS latest
      FROM public.message_recipients r JOIN public.messages m USING (message_id)
      WHERE r.user_id = $1 AND r.read_at IS NULL AND r.archived_at IS NULL`,
     [user.id],
   );
-  return rows[0].unread;
+  return rows[0];
 }

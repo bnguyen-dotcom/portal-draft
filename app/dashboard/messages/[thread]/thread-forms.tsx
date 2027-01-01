@@ -6,7 +6,7 @@ import { inputClass } from "../../grades/styles";
 import { markRead, sendReply } from "../actions";
 import type { Draft } from "../drafts";
 import MessageBox from "../message-box";
-import { MESSAGES_READ } from "../unread-count";
+import { checkUnread } from "../unread-store";
 import { useDraft } from "../use-draft";
 
 export type Answer = {
@@ -122,7 +122,7 @@ function ReplyFields({
 export function MarkRead({ threadId }: { threadId: string }) {
   useEffect(() => {
     markRead(threadId).then(
-      () => window.dispatchEvent(new Event(MESSAGES_READ)),
+      checkUnread,
       // It stays unread, and opening it again tries again.
       () => {},
     );

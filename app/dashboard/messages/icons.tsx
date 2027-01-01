@@ -20,6 +20,7 @@ const paths = {
   drafts: "M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4",
   sent: "m22 2-7 20-4-9-9-4zM22 2 11 13",
   archived: "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   write: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
 } as const;
 export type IconName = keyof typeof paths;

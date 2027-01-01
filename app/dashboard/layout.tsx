@@ -4,6 +4,7 @@ import { groups, isFamily } from "../lib/permissions";
 import { can, getUser } from "../lib/session";
 import ApplyLook from "./apply-look";
 import { loadProfile } from "./profile/data";
+import MailAlert from "./messages/mail-alert";
 import ProfileMenu from "./profile/profile-menu";
 import { canSeeReports } from "./reports/data";
 import Tabs from "./tabs";
@@ -27,6 +28,16 @@ async function AllowedTabs() {
 async function SavedLook() {
   const user = await getUser();
   return user && <ApplyLook look={user.look} tabs={user.tabs} />;
+}
+
+async function OwnMail() {
+  const user = await getUser();
+  return (
+    user &&
+    can(user, "messages") && (
+      <MailAlert key={user.id} userId={user.id} className={buttonClass} />
+    )
+  );
 }
 
 async function OwnMenu() {
@@ -68,6 +79,9 @@ export default function DashboardLayout({
           <span className="text-lg font-semibold">Portal</span>
           <div className="flex items-center gap-3">
             <TabsMenu className={buttonClass} />
+            <Suspense>
+              <OwnMail />
+            </Suspense>
             <Suspense
               fallback={
                 <span className="size-9 rounded-full bg-zinc-200 dark:bg-zinc-800" />

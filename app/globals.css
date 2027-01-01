@@ -238,6 +238,10 @@ body {
     header ~ main {
       padding-right: calc(var(--side) + 1.5rem);
     }
+    /* Beside the tabs rather than under them. */
+    .mail-note {
+      right: calc(var(--side) + 1rem);
+    }
     .tabs-space {
       display: none;
     }
@@ -289,6 +293,9 @@ body {
     }
   }
   :root[data-tabs="left"] {
+    .mail-note {
+      right: 1rem;
+    }
     header,
     header ~ main {
       padding-right: 1rem;

@@ -12,6 +12,7 @@ import {
 import { secondaryClass } from "../grades/styles";
 import { setArchived } from "./actions";
 import Icon from "./icons";
+import { checkUnread } from "./unread-store";
 
 type Notice = { text: string; threadId?: string; wasArchived?: boolean };
 export const NoticeContext = createContext<(notice: Notice | null) => void>(
@@ -58,6 +59,7 @@ export function MoveNotice({ children }: { children: ReactNode }) {
                       threadId,
                       wasArchived,
                     ).catch(() => false);
+                    checkUnread();
                     setNotice(
                       isDone ? null : { text: "Couldn't undo it. Try again." },
                     );
@@ -103,6 +105,8 @@ export function MoveButton({
           const isDone = await setArchived(threadId, !isArchived).catch(
             () => false,
           );
+          // Archived messages don't count as new.
+          checkUnread();
           showNotice(
             isDone
               ? {
