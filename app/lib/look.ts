@@ -27,6 +27,7 @@ export const lookOptions = {
     large: "Large",
     largest: "Extra large",
   },
+  width: { standard: "Standard", wide: "Wide", full: "Full screen" },
 } as const;
 
 type Options = typeof lookOptions;
@@ -56,6 +57,7 @@ export const defaultLook: Look = {
   theme: "system",
   font: "standard",
   size: "medium",
+  width: "standard",
   custom: "#155dfc",
 };
 

@@ -95,7 +95,7 @@ export default function ExportPage({
 }: PageProps<"/dashboard/reports/export">) {
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
-      <div className="mx-auto w-full max-w-5xl">
+      <div className="mx-auto w-full max-w-page">
         <BackLink href="/dashboard/reports" label="Reports" />
         <h1 className="text-3xl font-semibold tracking-tight">Export to PDF</h1>
         <p className="mt-1 mb-6">

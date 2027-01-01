@@ -130,7 +130,7 @@ export default function ReportPage(
 ) {
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
-      <div className="mx-auto w-full max-w-5xl">
+      <div className="mx-auto w-full max-w-page">
         <BackLink href="/dashboard/reports" label="Reports" />
         <Suspense fallback={<p>Loading…</p>}>
           <Report {...props} />

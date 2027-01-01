@@ -254,7 +254,7 @@ export default function SchoolPage({
 }: PageProps<"/dashboard/schools/[id]">) {
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
-      <div className="mx-auto w-full max-w-5xl">
+      <div className="mx-auto w-full max-w-page">
         <Link
           href="/dashboard/schools"
           className="mb-6 inline-block text-sm font-medium hover:underline"

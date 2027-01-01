@@ -105,7 +105,7 @@ export default function Tabs({
   return (
     <nav
       aria-label="Main"
-      className="main-tabs mx-auto max-w-5xl overflow-x-auto"
+      className="main-tabs mx-auto max-w-page overflow-x-auto"
     >
       <ul className="flex gap-1">
         {allowed.map(({ label, href, sections, messagesOnly }) => {

@@ -34,6 +34,7 @@ const headings: Record<LookPart, string> = {
   theme: "Light or dark",
   font: "Font",
   size: "Text size",
+  width: "Page width",
 };
 
 const months = Array.from({ length: 12 }, (_, index) =>
@@ -85,6 +86,13 @@ function Choices({
           </label>
         ))}
       </div>
+      {part === "width" && (
+        <p className={`mt-2 ${mutedClass}`}>
+          Wider pages give lists, schedules and charts more room on a big
+          screen. Settings and other forms stay narrow, so look at the bar at
+          the top to see the change.
+        </p>
+      )}
       {part === "color" && look.color === "custom" && (
         <CustomColor
           value={look.custom}

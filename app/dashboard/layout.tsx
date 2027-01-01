@@ -64,7 +64,7 @@ export default function DashboardLayout({
   return (
     <>
       <header className="border-b border-zinc-200 bg-white px-4 font-sans dark:border-zinc-800 dark:bg-zinc-950 banner:border-blue-700 banner:bg-blue-700 banner:text-white dark:banner:border-blue-900 dark:banner:bg-blue-900">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between">
+        <div className="mx-auto flex h-16 max-w-page items-center justify-between">
           <span className="text-lg font-semibold">Portal</span>
           <div className="flex items-center gap-3">
             <TabsMenu className={buttonClass} />
