@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { getPhotoUrls } from "../lib/photos";
 import { can, type User } from "../lib/session";
 import { NoAccess } from "./allowed";
+import { canReport } from "./attendance/absences/data";
+import ReportLink from "./attendance/absences/report-link";
 import CalendarCard from "./calendar/calendar-card";
 import WithClock from "./clock/clock-card";
 import { loadChildren } from "./family";
@@ -62,6 +64,9 @@ export default async function FamilyHome({ user }: { user: User }) {
                 </span>
               </span>
             </Link>
+            {canReport(user) && (
+              <ReportLink studentId={child.id} name={child.first_name} />
+            )}
           </li>
         ))}
       </ul>

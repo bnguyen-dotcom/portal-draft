@@ -17,6 +17,8 @@ import { loadChartData, loadTeachers } from "./chart-data";
 import type { ChartQuery } from "./chart-options";
 import Allowed, { NoAccess } from "../allowed";
 import { loadScope, restrictChart } from "./scope";
+import { canReview } from "./absences/data";
+import WaitingNotice from "./absences/waiting-notice";
 
 export const metadata: Metadata = {
   title: "Attendance | Portal",
@@ -151,6 +153,11 @@ async function Overview({
 
   return (
     <>
+      {canReview(user) && (
+        <Suspense>
+          <WaitingNotice user={user} isAlways />
+        </Suspense>
+      )}
       <Form
         key={JSON.stringify(query)}
         action="/dashboard/attendance"

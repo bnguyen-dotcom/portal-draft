@@ -28,7 +28,14 @@ async function loadRoll(
   const [students, saved] = await Promise.all([
     query<RollStudent>(
       `SELECT s.id, s.last_name || ', ' || s.first_name AS name, s.student_id,
-         a.kind, a.reason, a.periods
+         a.kind, a.reason, a.periods, (
+           SELECT jsonb_build_object('part', r.part, 'reason', r.reason,
+             'status', r.status, 'leaves', to_char(r.leaves_at, 'HH24:MI'),
+             'arrives', to_char(r.arrives_at, 'HH24:MI'))
+           FROM public.absence_reports r
+           WHERE r.student_uuid = s.id AND r.status <> 'cancelled'
+             AND $3 BETWEEN r.first_day AND r.last_day
+           ORDER BY r.reported_at DESC LIMIT 1) AS report
        FROM public.enrollments e
        JOIN public.students s ON s.id = e.student_uuid
        LEFT JOIN public.absences a ON a.student_uuid = s.id AND a.day = $3

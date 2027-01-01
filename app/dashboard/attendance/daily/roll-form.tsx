@@ -10,6 +10,14 @@ import {
   PERIODS,
 } from "../../../lib/attendance-kinds";
 import DataList from "../../lists/data-list";
+import {
+  describePart,
+  type Part,
+  type Reason,
+  reasons,
+  type Status,
+  statuses,
+} from "../absences/rules";
 import { saveRoll, type RollEntry } from "../actions";
 import { submitTo } from "../../../submit-form";
 
@@ -20,6 +28,14 @@ export type RollStudent = {
   kind: string | null;
   reason: string | null;
   periods: number[] | null;
+  /** What the family told the office about this day. */
+  report: {
+    part: Part;
+    reason: Reason;
+    status: Status;
+    leaves: string | null;
+    arrives: string | null;
+  } | null;
 };
 
 const selectClass =
@@ -97,6 +113,18 @@ export default function RollForm({
                   <span className="text-xs text-zinc-600 dark:text-zinc-400">
                     {student.student_id}
                   </span>
+                  {student.report && (
+                    <span className="block text-xs">
+                      Family reported:{" "}
+                      {describePart(
+                        student.report.part,
+                        student.report.leaves,
+                        student.report.arrives,
+                      )}
+                      . {reasons[student.report.reason].label}.{" "}
+                      {statuses[student.report.status]}.
+                    </span>
+                  )}
                 </span>
                 <select
                   aria-label={`Attendance for ${student.name}`}

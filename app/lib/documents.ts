@@ -35,6 +35,10 @@ export const assignmentKey = (
 export const messageFileKey = (userId: string, fileId: string) =>
   `messages/${userId}/${fileId}`;
 
+/** Where a doctor's note for an absence is kept. */
+export const absenceFileKey = (userId: string, fileId: string) =>
+  `absences/${userId}/${fileId}`;
+
 /** Lets the browser upload one file straight to S3, within the size limit. */
 export function createUpload(
   Key: string,

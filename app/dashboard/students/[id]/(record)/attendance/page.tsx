@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Card from "../../card";
+import { canReport } from "../../../../attendance/absences/data";
+import FamilyReports from "../../../../attendance/absences/family-reports";
 import StudentAttendance from "../../student-attendance";
 import StudentTab from "../../student-tab";
 
@@ -14,10 +16,13 @@ export default function AttendancePage({
     <StudentTab
       params={params}
       tab="attendance"
-      render={(id) => (
-        <Card title="Attendance">
-          <StudentAttendance studentId={id} />
-        </Card>
+      render={(id, user) => (
+        <>
+          {canReport(user) && <FamilyReports user={user} studentId={id} />}
+          <Card title="Attendance">
+            <StudentAttendance studentId={id} />
+          </Card>
+        </>
       )}
     />
   );

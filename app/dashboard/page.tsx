@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { isFamily } from "../lib/permissions";
 import { requireUser } from "../lib/session";
 import { setupMessage } from "./allowed";
+import { canReview } from "./attendance/absences/data";
+import WaitingNotice from "./attendance/absences/waiting-notice";
 import CalendarCard from "./calendar/calendar-card";
 import WithClock from "./clock/clock-card";
 import FamilyHome from "./family-home";
@@ -37,6 +39,11 @@ async function HomeContent() {
   return (
     <>
       {heading}
+      {canReview(user) && (
+        <Suspense>
+          <WaitingNotice user={user} />
+        </Suspense>
+      )}
       <WithClock user={user}>
         <CalendarCard user={user} />
         <Suspense fallback={<p className="mt-8">Loading totals…</p>}>

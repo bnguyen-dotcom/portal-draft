@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { isFamily } from "../../../../lib/permissions";
+import { canReport } from "../../../attendance/absences/data";
+import ReportLink from "../../../attendance/absences/report-link";
 import CalendarCard from "../../../calendar/calendar-card";
 import WithClock from "../../../clock/clock-card";
 import Card from "../card";
@@ -48,6 +50,7 @@ export default function OverviewPage({
         if (!isFamily(user.group)) return cards;
         return (
           <WithClock user={user} studentId={id}>
+            {canReport(user) && <ReportLink studentId={id} />}
             <CalendarCard user={user} studentId={id} />
             {cards}
           </WithClock>

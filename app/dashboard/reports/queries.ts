@@ -168,6 +168,8 @@ export function queryFor(id: ReportId, context: Context): Query {
           FROM pop p JOIN public.absences a ON a.student_uuid = p.student_uuid
             AND a.kind IN ('part_excused', 'part_unexcused')
             AND a.day BETWEEN ${present}
+            -- Families' absences are saved ahead once the office approves them.
+            AND a.day <= ${add(day)}::date
           JOIN public.school_days d ON d.district_id = p.district_id
             AND d.day = a.day AND d.school_year = p.school_year
           CROSS JOIN LATERAL unnest(a.periods) n`,

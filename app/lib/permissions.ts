@@ -124,6 +124,14 @@ export const permissions = {
     needs: [],
     defaults: ["district", "office", "teacher", ...families],
   },
+  report_absences: {
+    label: "Report absences",
+    hint: "Tell the school office about an absence, with a doctor's note. The office decides if it's excused",
+    changes: true,
+    needs: ["students", "attendance"],
+    defaults: ["parent"],
+    never: ["district", "office", "teacher"],
+  },
   edit_students: {
     label: "Students",
     hint: "Add and edit students, enrollments, guardians and photos",

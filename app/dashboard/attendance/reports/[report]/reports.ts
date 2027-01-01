@@ -293,12 +293,20 @@ export async function registerReport(
     `SELECT s.last_name || ', ' || s.first_name AS name, s.student_id,
        e.entry_date, e.exit_date,
        (SELECT jsonb_object_agg(a.day, a.kind) FROM public.absences a
-        WHERE a.student_uuid = s.id AND a.day BETWEEN $4 AND $5) AS marks
+        WHERE a.student_uuid = s.id AND a.day BETWEEN $4 AND $5
+          AND a.day <= $6) AS marks
      FROM public.enrollments e JOIN public.students s ON s.id = e.student_uuid
      WHERE e.school_id = $1 AND e.school_year = $2 AND e.grade_level = $3
        AND e.entry_date <= $5 AND coalesce(e.exit_date, 'infinity') >= $4
      ORDER BY s.last_name, s.first_name, s.id`,
-    [scope.school.school_id, scope.schoolYear, grade, month.from, month.to],
+    [
+      scope.school.school_id,
+      scope.schoolYear,
+      grade,
+      month.from,
+      month.to,
+      scope.today,
+    ],
   );
   const pdf = await createPdf({
     title: "Monthly Attendance Register",
