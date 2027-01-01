@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { mutedClass, primaryClass } from "../grades/styles";
+import { mutedClass } from "../grades/styles";
 import DataTable from "../lists/data-table";
 import type { Column } from "../lists/table-state";
 import { type Box, boxes, isBox, loadBox, MAX_LISTED } from "./data";
 import MessagesFrame, { checkMessages, failed, LoadError } from "./frame";
+import Icon from "./icons";
+import MailWindow from "./mail-window";
+import { MoveButton } from "./trash";
 
 export const metadata: Metadata = {
   title: "Messages | Portal",
 };
 
-const boxNames = Object.keys(boxes) as Box[];
 const empty: Record<Box, string> = {
   inbox: "Your inbox is empty.",
   sent: "You haven't sent anything yet.",
@@ -28,46 +30,43 @@ async function Messages({
   if (!threads) return <LoadError />;
 
   const columns: Column[] = [
+    { key: "move", label: "", plain: true, className: "w-12" },
     { key: "people", label: box === "sent" ? "To" : "From" },
-    { key: "subject", label: "Subject" },
+    { key: "subject", label: "Subject", className: "min-w-40" },
     {
       key: "date",
       label: "Date",
       type: "date",
-      className: "whitespace-nowrap",
+      className: "sm:whitespace-nowrap",
     },
   ];
   return (
-    <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Messages" className="flex flex-wrap gap-2">
-          {boxNames.map((name) => (
-            <Link
-              key={name}
-              href={`/dashboard/messages${name === "inbox" ? "" : `?box=${name}`}`}
-              aria-current={name === box ? "page" : undefined}
-              className={`rounded-lg border px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                name === box
-                  ? "border-blue-600 bg-blue-600 text-white"
-                  : "border-zinc-300 bg-white hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-900"
-              }`}
-            >
-              {boxes[name]}
-            </Link>
-          ))}
-        </nav>
-        <Link
-          href="/dashboard/messages/new"
-          className={`flex items-center ${primaryClass}`}
-        >
-          New message
-        </Link>
-      </div>
+    <MailWindow current={box}>
+      <h2 className="mb-4 text-xl font-semibold tracking-tight">
+        {boxes[box]}
+      </h2>
       {threads.length === 0 ? (
-        <p>{empty[box]}</p>
+        <div className="flex flex-1 flex-col">
+          <div
+            aria-hidden="true"
+            className="flex border-b border-zinc-200 pb-2 text-sm font-semibold dark:border-zinc-800"
+          >
+            <span className="w-1/4">{box === "sent" ? "To" : "From"}</span>
+            <span className="flex-1">Subject</span>
+            <span>Date</span>
+          </div>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
+            <Icon
+              name={box}
+              className="size-12 text-zinc-400 dark:text-zinc-600"
+            />
+            <p>{empty[box]}</p>
+          </div>
+        </div>
       ) : (
         <DataTable
           key={box}
+          inCard
           columns={columns}
           rows={threads.map((thread) => {
             const isNew = thread.unread > 0;
@@ -75,12 +74,19 @@ async function Messages({
               id: thread.thread_id,
               // Filtering by subject also looks in the start of the message.
               values: [
+                null,
                 thread.people,
                 `${thread.subject} ${thread.preview}`,
                 thread.sent_on,
               ],
-              order: [thread.people, thread.subject, thread.sent_on],
+              order: [null, thread.people, thread.subject, thread.sent_on],
               cells: [
+                <MoveButton
+                  key="move"
+                  threadId={thread.thread_id}
+                  subject={thread.subject}
+                  isArchived={box === "archived"}
+                />,
                 <span key="people" className={isNew ? "font-semibold" : ""}>
                   {thread.people}
                   {thread.messages > 1 && (
@@ -101,6 +107,15 @@ async function Messages({
                       </span>
                     )}
                     {thread.subject}
+                    {thread.has_files && (
+                      <>
+                        <Icon
+                          name="attach"
+                          className="ml-1.5 inline size-3.5 align-baseline"
+                        />
+                        <span className="sr-only"> (has files)</span>
+                      </>
+                    )}
                   </span>
                   <span className={`block truncate ${mutedClass}`}>
                     {thread.preview}
@@ -117,7 +132,7 @@ async function Messages({
           Only the latest {MAX_LISTED} are listed.
         </p>
       )}
-    </>
+    </MailWindow>
   );
 }
 

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { isFamily } from "../../../lib/permissions";
-import { BackLink } from "../../grades/parts";
-import { boxClass, mutedClass } from "../../grades/styles";
+import { mutedClass } from "../../grades/styles";
 import ComposeForm from "../compose-form";
 import MessagesFrame, { checkMessages, failed, LoadError } from "../frame";
+import MailWindow from "../mail-window";
 import { findContacts, loadTargets } from "../people";
 
 export const metadata: Metadata = {
@@ -23,9 +23,8 @@ async function NewMessage({
   if (!loaded) return <LoadError />;
   const [targets, first] = loaded;
   return (
-    <>
-      <BackLink href="/dashboard/messages" label="Messages" />
-      <h1 className="mb-6 text-3xl font-semibold tracking-tight">
+    <MailWindow>
+      <h1 className="mb-4 text-2xl font-semibold tracking-tight">
         New message
       </h1>
       {isFamily(user.group) && (
@@ -35,10 +34,8 @@ async function NewMessage({
           school office.
         </p>
       )}
-      <div className={`p-5 ${boxClass}`}>
-        <ComposeForm targets={targets} first={first} />
-      </div>
-    </>
+      <ComposeForm targets={targets} first={first} />
+    </MailWindow>
   );
 }
 

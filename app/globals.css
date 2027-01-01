@@ -300,3 +300,111 @@ body {
     }
   }
 }
+
+/*
+ * Messages. The editor marks text with <font> and background colors, and a sent
+ * message uses the classes. Both look the same, in light and in dark.
+ */
+.mail {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.mail ul {
+  list-style: disc;
+  padding-left: 1.75rem;
+}
+.mail ol {
+  list-style: decimal;
+  padding-left: 1.75rem;
+}
+.mail blockquote {
+  margin-left: 2rem;
+}
+.mail[contenteditable] a {
+  color: light-dark(#1d4ed8, #60a5fa);
+  text-decoration: underline;
+}
+.mail font[color="#171717"] {
+  color: var(--foreground);
+}
+.mail-text-red,
+.mail font[color="#dc2626"] {
+  color: light-dark(#dc2626, #f87171);
+}
+.mail-text-orange,
+.mail font[color="#ea580c"] {
+  color: light-dark(#c2410c, #fb923c);
+}
+.mail-text-green,
+.mail font[color="#16a34a"] {
+  color: light-dark(#15803d, #4ade80);
+}
+.mail-text-teal,
+.mail font[color="#0d9488"] {
+  color: light-dark(#0f766e, #2dd4bf);
+}
+.mail-text-blue,
+.mail font[color="#2563eb"] {
+  color: light-dark(#2563eb, #60a5fa);
+}
+.mail-text-purple,
+.mail font[color="#9333ea"] {
+  color: light-dark(#9333ea, #c084fc);
+}
+.mail-text-pink,
+.mail font[color="#db2777"] {
+  color: light-dark(#db2777, #f472b6);
+}
+.mail-text-gray,
+.mail font[color="#6b7280"] {
+  color: light-dark(#5b6270, #a1a1aa);
+}
+.mail-mark-yellow,
+.mail [style*="rgb(254, 240, 138)"] {
+  background-color: light-dark(#fef08a, #713f12) !important;
+}
+.mail-mark-orange,
+.mail [style*="rgb(254, 215, 170)"] {
+  background-color: light-dark(#fed7aa, #7c2d12) !important;
+}
+.mail-mark-green,
+.mail [style*="rgb(187, 247, 208)"] {
+  background-color: light-dark(#bbf7d0, #14532d) !important;
+}
+.mail-mark-blue,
+.mail [style*="rgb(191, 219, 254)"] {
+  background-color: light-dark(#bfdbfe, #1e3a8a) !important;
+}
+.mail-mark-pink,
+.mail [style*="rgb(251, 207, 232)"] {
+  background-color: light-dark(#fbcfe8, #831843) !important;
+}
+.mail-mark-gray,
+.mail [style*="rgb(229, 231, 235)"] {
+  background-color: light-dark(#e5e7eb, #3f3f46) !important;
+}
+.mail [style*="rgb(254, 254, 254)"] {
+  background-color: light-dark(#ffffff, var(--color-zinc-950)) !important;
+}
+.mail-size-2,
+.mail font[size="2"] {
+  font-size: 0.8125rem;
+}
+.mail font[size="3"] {
+  font-size: 1rem;
+}
+.mail-size-4,
+.mail font[size="4"] {
+  font-size: 1.1875rem;
+}
+.mail-size-5,
+.mail font[size="5"] {
+  font-size: 1.5rem;
+}
+.mail-size-6,
+.mail font[size="6"] {
+  font-size: 2rem;
+}
+.mail font[face="standard"] {
+  font-family: var(--font-app);
+}

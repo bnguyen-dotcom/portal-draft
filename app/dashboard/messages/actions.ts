@@ -9,13 +9,16 @@ import { can, getUser, type User } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
 import type { SaveState } from "../grades/actions";
 import { findAnswers, loadThread } from "./data";
+import { MAX_ATTACHED } from "./file-limits";
 import { inTarget, loadTargets, reachable } from "./people";
+import { isFormatted, MAX_BODY, readLines, toText } from "./rich";
 
 const failed = (message: string) => ({ message, isError: true });
 const OFF =
   "You can't use messages right now. Copy your text if you want to keep it.";
+const FILES_GONE =
+  "One of the files isn't there any more. Remove it and attach it again.";
 const COULD_NOT_SEND = "Couldn't send. Your text is still here, so try again.";
-const MAX_BODY = 10_000;
 /** Enough for anyone writing by hand, but not for a script. */
 const MAX_PER_HOUR = 60;
 
@@ -26,18 +29,41 @@ async function requireSignedIn() {
   return user;
 }
 
+/** Reads the text, its formatting and the files attached to it. */
 function readBody(formData: FormData) {
-  const body = String(formData.get("body") ?? "")
-    .replace(/\r\n/g, "\n")
-    .trim();
+  const given = formData.get("rich");
+  const lines = given ? readLines(String(given)) : null;
+  if (given && !lines) return { problem: "That message can't be sent." };
+  const body = lines
+    ? toText(lines)
+    : String(formData.get("body") ?? "")
+        .replace(/\r\n/g, "\n")
+        .trim();
+  const files = [...new Set(formData.getAll("files").map(String))];
+  if (files.length > MAX_ATTACHED) {
+    return { problem: `Attach up to ${MAX_ATTACHED} files.` };
+  }
+  if (!files.every(isUuid)) return { problem: FILES_GONE };
   if (!body) return { problem: "Write a message." };
   if (body.length > MAX_BODY) {
     return {
       problem: `Messages can be up to ${MAX_BODY.toLocaleString("en-US")} characters.`,
     };
   }
-  return { body };
+  const rich = lines && isFormatted(lines) ? JSON.stringify(lines) : null;
+  return { body, rich, files };
 }
+
+// Both take the SQL for the sender and for the list of files. Nobody can send a
+// file that someone else attached, or one that's already in another message.
+const countFiles = (sender: string, files: string) =>
+  `(SELECT count(*) FROM public.message_files f
+    WHERE f.file_id = ANY (${files}::uuid[]) AND f.uploaded_by = ${sender}
+      AND f.message_id IS NULL) = cardinality(${files}::uuid[])`;
+const attachFiles = (sender: string, files: string) =>
+  `UPDATE public.message_files f SET message_id = message.message_id
+   FROM message WHERE f.file_id = ANY (${files}::uuid[])
+     AND f.uploaded_by = ${sender} AND f.message_id IS NULL`;
 
 async function hasSentTooMany(user: User) {
   const { rows } = await query<{ sent: number }>(
@@ -64,7 +90,7 @@ export async function sendMessage(
     .trim();
   const people = [...new Set(formData.getAll("people").map(String))];
   const chosen = new Set(formData.getAll("groups").map(String));
-  const { body, problem } = readBody(formData);
+  const { body, rich, files, problem } = readBody(formData);
   if (people.length + chosen.size === 0) {
     return failed("Choose who it's for.");
   }
@@ -94,13 +120,22 @@ export async function sendMessage(
           : []),
       ].join(", ") || null;
 
-    const params: unknown[] = [user.id, people, subject, body, toGroups];
+    const params: unknown[] = [
+      user.id,
+      people,
+      subject,
+      body,
+      toGroups,
+      rich,
+      files,
+    ];
     const canReach = reachable(user, params);
     const inGroups = targets.map(({ value }) => inTarget(value, params));
     // One statement, so a message always has everyone it was sent to.
     const { rows } = await query<{
       missing: number;
       count: number;
+      has_files: boolean;
       thread_id: string | null;
     }>(
       `WITH receivers AS MATERIALIZED (
@@ -112,15 +147,19 @@ export async function sendMessage(
        ), checked AS MATERIALIZED (
          SELECT (SELECT count(*)::int FROM receivers) AS count,
            (SELECT count(*)::int FROM unnest($2::text[]) AS w(id)
-             WHERE id NOT IN (SELECT user_id FROM receivers)) AS missing
+             WHERE id NOT IN (SELECT user_id FROM receivers)) AS missing,
+           ${countFiles("$1::text", "$7")} AS has_files
        ), thread AS (
          INSERT INTO public.message_threads (subject)
-         SELECT $3::text FROM checked WHERE count > 0 AND missing = 0
+         SELECT $3::text FROM checked
+         WHERE count > 0 AND missing = 0 AND has_files
          RETURNING thread_id
        ), message AS (
-         INSERT INTO public.messages (thread_id, sender_id, body, to_groups)
-         SELECT thread_id, $1::text, $4::text, $5::text FROM thread
+         INSERT INTO public.messages (thread_id, sender_id, body, to_groups, rich)
+         SELECT thread_id, $1::text, $4::text, $5::text, $6::jsonb FROM thread
          RETURNING message_id
+       ), attached AS (
+         ${attachFiles("$1::text", "$7")}
        ), sent AS (
          INSERT INTO public.message_recipients (message_id, user_id)
          SELECT message_id, user_id FROM message, receivers
@@ -128,12 +167,13 @@ export async function sendMessage(
        SELECT *, (SELECT thread_id FROM thread) FROM checked`,
       params,
     );
-    const [{ missing, count, thread_id }] = rows;
+    const [{ missing, count, has_files, thread_id }] = rows;
     if (missing > 0) {
       return failed(
         "You can't write to one of those people. Remove them and try again.",
       );
     }
+    if (!has_files) return failed(FILES_GONE);
     if (!thread_id) return failed("Nobody in that group has an account yet.");
     threadId = thread_id;
     await logAccess(user, "Sent message", {
@@ -159,7 +199,7 @@ export async function sendReply(
   const user = await requireSignedIn();
   if (!can(user, "messages")) return failed(OFF);
   if (!isUuid(String(threadId))) return failed("That request isn't valid.");
-  const { body, problem } = readBody(formData);
+  const { body, rich, files, problem } = readBody(formData);
   if (problem !== undefined) return failed(problem);
   try {
     if (await hasSentTooMany(user)) return failed(TOO_MANY);
@@ -185,31 +225,40 @@ export async function sendReply(
       isToAll,
       threadId,
       body,
+      rich,
+      files,
     ];
     const canReach = reachable(user, params);
-    const { rows } = await query<{ count: number }>(
+    const { rows } = await query<{ count: number; has_files: boolean }>(
       `WITH receivers AS MATERIALIZED (
          SELECT p.user_id FROM public.portal_users p
          WHERE p.is_active AND p.user_id <> $1::text AND (
            p.user_id = $3::text OR ($4::boolean AND ${canReach} AND EXISTS (
              SELECT 1 FROM public.message_recipients r
              WHERE r.message_id = $2::bigint AND r.user_id = p.user_id)))
+       ), checked AS MATERIALIZED (
+         SELECT ${countFiles("$1::text", "$8")} AS has_files
        ), message AS (
-         INSERT INTO public.messages (thread_id, sender_id, body, to_groups)
-         SELECT $5::uuid, $1::text, $6::text,
+         INSERT INTO public.messages (thread_id, sender_id, body, rich, to_groups)
+         SELECT $5::uuid, $1::text, $6::text, $7::jsonb,
            -- Adding to a message for a group goes to the same group.
            CASE WHEN $3::text IS NULL THEN (SELECT s.to_groups
              FROM public.messages s WHERE s.message_id = $2::bigint) END
          WHERE EXISTS (SELECT 1 FROM receivers)
+           AND (SELECT has_files FROM checked)
          RETURNING message_id
+       ), attached AS (
+         ${attachFiles("$1::text", "$8")}
        ), sent AS (
          INSERT INTO public.message_recipients (message_id, user_id)
          SELECT message_id, user_id FROM message, receivers
        )
-       SELECT count(*)::int AS count FROM receivers`,
+       SELECT (SELECT count(*)::int FROM receivers) AS count, has_files
+       FROM checked`,
       params,
     );
-    const [{ count }] = rows;
+    const [{ count, has_files }] = rows;
+    if (!has_files) return failed(FILES_GONE);
     if (count === 0) {
       return failed("They can't get messages any more.");
     }
@@ -227,18 +276,12 @@ export async function sendReply(
   }
 }
 
-/** Changes something about what this person received in a conversation. */
-async function change(threadId: string, set: string, where: string) {
+/** Runs one change to this person's side of a conversation. */
+async function change(threadId: string, sql: string) {
   const user = await requireSignedIn();
   if (!can(user, "messages") || !isUuid(String(threadId))) return false;
   try {
-    await query(
-      `UPDATE public.message_recipients r SET ${set}
-       FROM public.messages m
-       WHERE m.message_id = r.message_id AND m.thread_id = $2
-         AND r.user_id = $1 AND ${where}`,
-      [user.id, threadId],
-    );
+    await query(sql, [user.id, threadId]);
   } catch (error) {
     console.error(
       "Changing a conversation failed:",
@@ -251,14 +294,28 @@ async function change(threadId: string, set: string, where: string) {
 }
 
 export async function markRead(threadId: string) {
-  return change(threadId, "read_at = now()", "r.read_at IS NULL");
+  return change(
+    threadId,
+    `UPDATE public.message_recipients r SET read_at = now()
+     FROM public.messages m
+     WHERE m.message_id = r.message_id AND m.thread_id = $2
+       AND r.user_id = $1 AND r.read_at IS NULL`,
+  );
 }
 
-/** Moves a conversation out of the inbox, or back. Nothing is deleted. */
+/** Moves a conversation to Archived, or back. Nothing is ever deleted. */
 export async function setArchived(threadId: string, isArchived: boolean) {
-  const isDone = await (isArchived === true
-    ? change(threadId, "archived_at = now()", "r.archived_at IS NULL")
-    : change(threadId, "archived_at = NULL", "r.archived_at IS NOT NULL"));
-  if (!isDone) return failed("Couldn't move it. Please try again.");
-  redirect(`/dashboard/messages${isArchived === true ? "" : "?box=archived"}`);
+  const [value, old] =
+    isArchived === true ? ["now()", "IS NULL"] : ["NULL", "IS NOT NULL"];
+  return change(
+    threadId,
+    `WITH received AS (
+       UPDATE public.message_recipients r SET archived_at = ${value}
+       FROM public.messages m
+       WHERE m.message_id = r.message_id AND m.thread_id = $2
+         AND r.user_id = $1 AND r.archived_at ${old}
+     )
+     UPDATE public.messages SET sender_archived_at = ${value}
+     WHERE thread_id = $2 AND sender_id = $1 AND sender_archived_at ${old}`,
+  );
 }

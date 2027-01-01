@@ -1,7 +1,9 @@
 import { query } from "../../lib/db";
 import { type Group, groups, isFamily } from "../../lib/permissions";
 import type { User } from "../../lib/session";
+import type { FileInfo } from "../assignments/rules";
 import { nameOf } from "./people";
+import type { Line } from "./rich";
 
 /** Whether an admin has messages on for the portal. */
 export async function areMessagesOn() {
@@ -29,7 +31,8 @@ const when = (column: string) =>
 
 /** The messages this person sent or received: $1 is their account. */
 const own = `SELECT m.*, r.user_id IS NOT NULL AS is_received, r.read_at,
-    r.archived_at
+    CASE WHEN r.user_id IS NULL THEN m.sender_archived_at ELSE r.archived_at
+    END AS archived_at
   FROM public.messages m LEFT JOIN public.message_recipients r
     ON r.message_id = m.message_id AND r.user_id = $1
   WHERE (m.sender_id = $1 OR r.user_id = $1)`;
@@ -51,14 +54,15 @@ export type ThreadRow = {
   preview: string;
   messages: number;
   unread: number;
+  has_files: boolean;
 };
 
 export async function loadBox(user: User, box: Box) {
   const inBox = {
     inbox: "bool_or(is_received AND archived_at IS NULL)",
-    sent: "bool_or(sender_id = $1)",
-    archived:
-      "bool_or(is_received) AND NOT bool_or(is_received AND archived_at IS NULL)",
+    sent: "bool_or(NOT is_received AND archived_at IS NULL)",
+    archived: `bool_or(archived_at IS NOT NULL)
+      AND NOT bool_or(is_received AND archived_at IS NULL)`,
   }[box];
   const { rows } = await query<ThreadRow>(
     `WITH own AS MATERIALIZED (${own}), listed AS (
@@ -70,6 +74,9 @@ export async function loadBox(user: User, box: Box) {
        ORDER BY max(message_id) DESC LIMIT ${MAX_LISTED}
      )
      SELECT l.thread_id, t.subject, l.messages, l.unread,
+       EXISTS (SELECT 1 FROM own o JOIN public.message_files f
+         ON f.message_id = o.message_id
+         WHERE o.thread_id = l.thread_id) AS has_files,
        left(regexp_replace(m.body, '\\s+', ' ', 'g'), 120) AS preview,
        ${when("m.sent_at")} AS sent_at,
        (m.sent_at AT TIME ZONE 'America/Los_Angeles')::date AS sent_on,
@@ -104,6 +111,9 @@ export type ThreadMessage = {
   is_unread: boolean;
   is_archived: boolean;
   body: string;
+  /** How it's formatted. Null if it's only text. */
+  rich: Line[] | null;
+  files: FileInfo[];
   sent_at: string;
 };
 
@@ -114,6 +124,11 @@ export async function loadThread(user: User, threadId: string) {
   >(
     `SELECT m.message_id::text, t.subject, m.sender_id, ${nameOf("u")} AS sender,
        u.group_name AS sender_group, u.is_active, m.body,
+       m.rich, coalesce((SELECT json_agg(json_build_object('file_id', f.file_id,
+           'file_name', f.file_name, 'size', f.size_bytes)
+           ORDER BY f.uploaded_at, f.file_id)
+         FROM public.message_files f WHERE f.message_id = m.message_id), '[]')
+         AS files,
        coalesce(m.to_groups, ${receivers("m")}) AS to,
        (SELECT count(*)::int FROM public.message_recipients o
          WHERE o.message_id = m.message_id) AS count,
@@ -165,6 +180,18 @@ export function findAnswers(messages: ThreadMessage[]) {
   );
   const canAdd = own && (own.is_group || received.length === 0);
   return canAdd ? [...received, own] : received;
+}
+
+/** A file, if this person sent it, got it, or has just attached it. */
+export async function findMessageFile(user: User, fileId: string) {
+  const { rows } = await query<{ uploaded_by: string; file_name: string }>(
+    `SELECT f.uploaded_by, f.file_name FROM public.message_files f
+     WHERE f.file_id = $2 AND (f.uploaded_by = $1 OR EXISTS (
+       SELECT 1 FROM public.message_recipients r
+       WHERE r.message_id = f.message_id AND r.user_id = $1))`,
+    [user.id, fileId],
+  );
+  return rows[0] ?? null;
 }
 
 export async function countUnread(user: User) {

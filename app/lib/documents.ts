@@ -31,14 +31,22 @@ export const assignmentKey = (
   fileId: string,
 ) => `assignments/${assignmentId}/${studentId ?? "teacher"}/${fileId}`;
 
+/** Where a file attached to a message is kept. */
+export const messageFileKey = (userId: string, fileId: string) =>
+  `messages/${userId}/${fileId}`;
+
 /** Lets the browser upload one file straight to S3, within the size limit. */
-export function createUpload(Key: string, contentType: string) {
+export function createUpload(
+  Key: string,
+  contentType: string,
+  maxMegabytes = MAX_FILE_MB,
+) {
   const { client, Bucket } = getStorage();
   return createPresignedPost(client, {
     Bucket,
     Key,
     Fields: { "Content-Type": contentType },
-    Conditions: [["content-length-range", 1, MAX_FILE_MB * 1024 * 1024]],
+    Conditions: [["content-length-range", 1, maxMegabytes * 1024 * 1024]],
     Expires: LINK_SECONDS * 5,
   });
 }

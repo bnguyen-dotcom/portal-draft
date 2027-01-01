@@ -6,8 +6,11 @@ import { type FileInfo, formatSize } from "./rules";
 export default function FileLinks({
   files,
   action,
+  folder = "/dashboard/assignments/files",
 }: {
   files: FileInfo[];
+  /** Where they're downloaded from. */
+  folder?: string;
   action?: (file: FileInfo) => ReactNode;
 }) {
   return (
@@ -17,10 +20,7 @@ export default function FileLinks({
           key={file.file_id}
           className="flex flex-wrap items-baseline gap-x-2 break-all"
         >
-          <a
-            href={`/dashboard/assignments/files/${file.file_id}`}
-            className={linkClass}
-          >
+          <a href={`${folder}/${file.file_id}`} className={linkClass}>
             {file.file_name}
           </a>
           <span className={mutedClass}>{formatSize(file.size)}</span>

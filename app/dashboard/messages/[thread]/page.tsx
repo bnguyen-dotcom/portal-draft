@@ -2,11 +2,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { isFamily } from "../../../lib/permissions";
 import { isUuid } from "../../../lib/uuid";
+import FileLinks from "../../assignments/file-links";
 import { BackLink } from "../../grades/parts";
 import { boxClass, mutedClass } from "../../grades/styles";
-import { describeSender, findAnswers, loadThread } from "../data";
+import { boxes, describeSender, findAnswers, loadThread } from "../data";
 import MessagesFrame, { checkMessages, failed, LoadError } from "../frame";
-import { ArchiveButton, MarkRead, ReplyForm } from "./thread-forms";
+import MailWindow from "../mail-window";
+import RichView from "../rich-view";
+import { MoveButton } from "../trash";
+import { MarkRead, ReplyForm } from "./thread-forms";
 
 export const metadata: Metadata = {
   title: "Message | Portal",
@@ -29,21 +33,25 @@ async function Thread({ params, searchParams }: Props) {
   const answers = findAnswers(messages).filter(
     (message) => !message.is_received || message.is_active,
   );
-  const isArchived =
-    received.length > 0 && received.every((message) => message.is_archived);
+  const isArchived = messages.every((message) => message.is_archived);
+  const box = isArchived ? "archived" : received.length > 0 ? "inbox" : "sent";
+  const boxPage = `/dashboard/messages${box === "inbox" ? "" : `?box=${box}`}`;
   return (
-    <>
-      <BackLink href="/dashboard/messages" label="Messages" />
+    <MailWindow current={box}>
+      <BackLink href={boxPage} label={boxes[box]} />
       {messages.some((message) => message.is_unread) && (
         <MarkRead key={latest?.message_id} threadId={id} />
       )}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <h1 className="min-w-0 text-3xl font-semibold tracking-tight break-words">
+        <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">
           {subject}
         </h1>
-        {received.length > 0 && (
-          <ArchiveButton threadId={id} isArchived={isArchived} />
-        )}
+        <MoveButton
+          threadId={id}
+          subject={subject}
+          isArchived={isArchived}
+          next={boxPage}
+        />
       </div>
       {sent === "1" && messages.length === 1 && (
         <p role="status" className="mb-4 text-green-700 dark:text-green-400">
@@ -61,9 +69,27 @@ async function Thread({ params, searchParams }: Props) {
               <p className={mutedClass}>{message.sent_at}</p>
             </div>
             <p className={`break-words ${mutedClass}`}>To: {message.to}</p>
-            <p className="mt-3 break-words whitespace-pre-wrap">
-              {message.body}
-            </p>
+            <div className="mt-3">
+              {message.rich ? (
+                <RichView lines={message.rich} />
+              ) : (
+                <p className="break-words whitespace-pre-wrap">
+                  {message.body}
+                </p>
+              )}
+            </div>
+            {message.files.length > 0 && (
+              <div className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+                <p className="mb-1 text-sm font-medium">
+                  {message.files.length}{" "}
+                  {message.files.length === 1 ? "file" : "files"}
+                </p>
+                <FileLinks
+                  files={message.files}
+                  folder="/dashboard/messages/files"
+                />
+              </div>
+            )}
           </li>
         ))}
       </ol>
@@ -90,7 +116,7 @@ async function Thread({ params, searchParams }: Props) {
           />
         )}
       </section>
-    </>
+    </MailWindow>
   );
 }
 

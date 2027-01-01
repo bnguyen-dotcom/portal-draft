@@ -2,14 +2,11 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { submitTo } from "../../submit-form";
-import { inputClass, mutedClass, primaryClass } from "../grades/styles";
-import { SaveMessage } from "../users/access-fields";
+import { inputClass, mutedClass } from "../grades/styles";
 import PickedList from "../users/picked-list";
 import { sendMessage } from "./actions";
+import MessageBox from "./message-box";
 import type { Contact, Target } from "./people";
-
-export const bodyClass =
-  "w-full rounded-lg border border-zinc-400 bg-white px-3 py-2 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 dark:border-zinc-600 dark:bg-zinc-950";
 
 /** A box that finds people as you type. */
 function PeoplePicker({
@@ -180,26 +177,12 @@ export default function ComposeForm({
           className={`w-full ${inputClass}`}
         />
       </label>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Message
-        <textarea
-          name="body"
-          required
-          rows={8}
-          maxLength={10_000}
-          className={bodyClass}
-        />
-      </label>
-      <div className="flex flex-wrap items-center gap-4">
-        <button
-          type="submit"
-          disabled={isPending || people.length + groups.length === 0}
-          className={primaryClass}
-        >
-          {isPending ? "Sending…" : "Send"}
-        </button>
-        <SaveMessage state={state} />
-      </div>
+      <MessageBox
+        label="Message"
+        isPending={isPending}
+        isReady={people.length + groups.length > 0}
+        state={state}
+      />
     </form>
   );
 }
