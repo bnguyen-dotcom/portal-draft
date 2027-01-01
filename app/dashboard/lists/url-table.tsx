@@ -1,10 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useTransition } from "react";
 import { ActiveTools } from "./column-menu";
 import { type DataRow, TableView } from "./data-table";
-import { type Column, type TableState, toQuery } from "./table-state";
+import type { Column, TableState } from "./table-state";
+import { useListUrl } from "./use-url";
 
 /**
  * A table that shows one page of a longer list. Its sort and filters go in the
@@ -16,7 +15,7 @@ export default function UrlTable({
   rows,
   state,
   path,
-  keep = {},
+  keep,
 }: {
   columns: Column[];
   /** Filters that have no column here, to list with the rest. */
@@ -27,22 +26,11 @@ export default function UrlTable({
   /** Anything else that must stay in the URL. */
   keep?: Record<string, string>;
 }) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const { isPending, show } = useListUrl(path, keep);
   const tools = {
     columns,
     state,
-    change: (next: TableState) => {
-      const params = new URLSearchParams(keep);
-      for (const [name, value] of Object.entries(toQuery(next))) {
-        for (const item of [value].flat()) params.append(name, item);
-      }
-      startTransition(() =>
-        router.push(params.size > 0 ? `${path}?${params}` : path, {
-          scroll: false,
-        }),
-      );
-    },
+    change: (next: TableState) => show(next),
   };
   return (
     <div aria-busy={isPending} className={isPending ? "opacity-60" : ""}>

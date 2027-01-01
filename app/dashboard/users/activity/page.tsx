@@ -4,7 +4,9 @@ import { Suspense } from "react";
 import { query } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
-import { linkClass } from "../../grades/styles";
+import FilterButton from "../../lists/filter-button";
+import { readSize, sizeQuery } from "../../lists/page-size";
+import Pager from "../../lists/pager";
 import {
   filterConditions,
   type SqlColumn,
@@ -16,7 +18,6 @@ import {
   readPage,
   readState,
   type TableState,
-  toQuery,
 } from "../../lists/table-state";
 import UrlSearch from "../../lists/url-search";
 import UrlTable from "../../lists/url-table";
@@ -25,7 +26,6 @@ export const metadata: Metadata = {
   title: "Activity | Portal",
 };
 
-const PAGE_SIZE = 50;
 const PATH = "/dashboard/users/activity";
 
 const columns: Column[] = [
@@ -47,7 +47,11 @@ const sqlColumns: Record<string, SqlColumn> = {
   details: { sql: "l.detail" },
 };
 
-async function loadActivity(state: TableState, page: number) {
+async function loadActivity(
+  state: TableState,
+  requestedPage: number,
+  size: number,
+) {
   const params: unknown[] = [toPatterns(state.search)];
   const conditions = [
     `concat_ws(' ', l.username, l.action, s.first_name, s.last_name, l.detail)
@@ -57,25 +61,31 @@ async function loadActivity(state: TableState, page: number) {
   // Newest first within a day too, or oldest first when sorted that way.
   const isOldest = state.sort?.key === "when" && !state.sort.desc;
   const by = sortExpression(state, sqlColumns);
-  const [{ rows }, options] = await Promise.all([
-    query<Entry>(
-      `SELECT l.log_id, l.username, l.action, l.student_uuid, l.detail,
-         s.first_name || ' ' || s.last_name AS student,
-         to_char(l.logged_at AT TIME ZONE 'America/Los_Angeles',
-           'Mon DD, YYYY HH12:MI AM') AS logged_at
-       FROM public.access_log l
-       LEFT JOIN public.students s ON s.id = l.student_uuid
-       WHERE ${conditions.join(" AND ")}
-       ORDER BY ${by ? `${by}, ` : ""}l.log_id ${isOldest ? "ASC" : "DESC"}
-       LIMIT ${PAGE_SIZE + 1} OFFSET ${(page - 1) * PAGE_SIZE}`,
-      params,
-    ),
+  const from = `FROM public.access_log l
+    LEFT JOIN public.students s ON s.id = l.student_uuid
+    WHERE ${conditions.join(" AND ")}`;
+  const [count, options] = await Promise.all([
+    query<{ total: number }>(`SELECT count(*)::int AS total ${from}`, params),
     query<{ key: string; value: string }>(
       `SELECT DISTINCT 'who' AS key, username AS value FROM public.access_log
        UNION SELECT DISTINCT 'what', action FROM public.access_log ORDER BY 2`,
     ),
   ]);
-  return { rows, options: options.rows };
+  const { total } = count.rows[0];
+  const pageCount = Math.max(1, Math.ceil(total / size));
+  // Filters can leave fewer pages than the one in the URL.
+  const page = Math.min(requestedPage, pageCount);
+  const { rows } = await query<Entry>(
+    `SELECT l.log_id, l.username, l.action, l.student_uuid, l.detail,
+         s.first_name || ' ' || s.last_name AS student,
+         to_char(l.logged_at AT TIME ZONE 'America/Los_Angeles',
+           'Mon DD, YYYY HH12:MI AM') AS logged_at
+     ${from}
+     ORDER BY ${by ? `${by}, ` : ""}l.log_id ${isOldest ? "ASC" : "DESC"}
+     LIMIT ${size} OFFSET ${(page - 1) * size}`,
+    params,
+  );
+  return { rows, options: options.rows, total, page, pageCount };
 }
 
 type Entry = {
@@ -103,8 +113,12 @@ async function Activity({
 
   const urlParams = await searchParams;
   const state = readState(urlParams, columns);
-  const page = readPage(urlParams.page);
-  const result = await loadActivity(state, page).catch((error: Error) => {
+  const size = readSize(urlParams.rows);
+  const result = await loadActivity(
+    state,
+    readPage(urlParams.page),
+    size,
+  ).catch((error: Error) => {
     console.error("Loading activity failed:", error.message);
     return null;
   });
@@ -115,30 +129,27 @@ async function Activity({
       </p>
     );
   }
-  const rows = result.rows.slice(0, PAGE_SIZE);
-  const pageHref = (number: number) => ({
-    pathname: PATH,
-    query: { ...toQuery(state), page: number },
-  });
+  const { rows, total, page, pageCount } = result;
+  const shown = columns.map((column) => ({
+    ...column,
+    options: result.options
+      .filter(({ key }) => key === column.key)
+      .map(({ value }) => ({ value, label: value })),
+  }));
+  // A new search or filter starts at the first page, with as many rows.
+  const list = { path: PATH, state, keep: sizeQuery(size) };
+  const pages = { path: PATH, state, page, pageCount, size, total };
 
   return (
     <>
       {intro}
-      <UrlSearch
-        key={state.search}
-        state={state}
-        path={PATH}
-        label="Search the activity"
-      />
+      <UrlSearch key={state.search} {...list} label="Search the activity">
+        <FilterButton {...list} columns={shown} />
+      </UrlSearch>
+      <Pager {...pages} />
       <UrlTable
-        path={PATH}
-        state={state}
-        columns={columns.map((column) => ({
-          ...column,
-          options: result.options
-            .filter(({ key }) => key === column.key)
-            .map(({ value }) => ({ value, label: value })),
-        }))}
+        {...list}
+        columns={shown}
         rows={rows.map((row) => ({
           id: row.log_id,
           values: [
@@ -164,18 +175,7 @@ async function Activity({
           ],
         }))}
       />
-      <p className="mt-4 flex gap-6 text-sm">
-        {page > 1 && (
-          <Link href={pageHref(page - 1)} className={linkClass}>
-            Previous page
-          </Link>
-        )}
-        {result.rows.length > PAGE_SIZE && (
-          <Link href={pageHref(page + 1)} className={linkClass}>
-            Next page
-          </Link>
-        )}
-      </p>
+      {pageCount > 1 && <Pager {...pages} isBelow />}
     </>
   );
 }

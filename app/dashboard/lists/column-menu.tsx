@@ -20,6 +20,9 @@ export type Tools = {
 
 const WIDTH = 288;
 
+export const popoverClass =
+  "absolute m-0 rounded-xl border border-zinc-200 bg-white text-left text-sm font-normal whitespace-normal text-zinc-900 shadow-lg dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100";
+
 const withFilter = (state: TableState, key: string, values: string[]) => ({
   ...state,
   filters: Object.fromEntries(
@@ -29,20 +32,127 @@ const withFilter = (state: TableState, key: string, values: string[]) => ({
   ),
 });
 
-function Icon({ path, filled }: { path: string; filled?: boolean }) {
+export function Icon({
+  path,
+  filled,
+  large,
+}: {
+  path: string;
+  filled?: boolean;
+  large?: boolean;
+}) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
       fill={filled ? "currentColor" : "none"}
       stroke="currentColor"
-      strokeWidth="2.5"
+      strokeWidth={large ? "2" : "2.5"}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="size-3.5 shrink-0"
+      className={`shrink-0 ${large ? "size-5" : "size-3.5"}`}
     >
       <path d={path} />
     </svg>
+  );
+}
+
+/** Chooses what one column has to match. */
+export function FilterField({
+  column,
+  title,
+  draft,
+  setDraft,
+  onKeyDown,
+}: {
+  column: Column;
+  /** The column's name, where there's more than one. */
+  title?: string;
+  draft: string[];
+  setDraft: (values: string[]) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  const { label, options = [] } = column;
+  const type = column.type ?? "text";
+  const [find, setFind] = useState("");
+  const setAt = (index: number, value: string) =>
+    setDraft(
+      [0, 1].map((item) => (item === index ? value : (draft[item] ?? ""))),
+    );
+  return isPicked(column) ? (
+    <fieldset className="min-w-0">
+      <legend className="mb-2 font-medium">{title ?? "Show only"}</legend>
+      {options.length > 10 && (
+        <input
+          type="search"
+          value={find}
+          aria-label={`Find a value in ${label}`}
+          placeholder="Find"
+          onChange={(event) => setFind(event.target.value)}
+          onKeyDown={onKeyDown}
+          className={`mb-2 w-full ${inputClass}`}
+        />
+      )}
+      <div className="max-h-52 overflow-y-auto">
+        {options
+          .filter((option) =>
+            option.label.toLowerCase().includes(find.trim().toLowerCase()),
+          )
+          .map(({ value, label: text }) => (
+            <label
+              key={value}
+              className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+            >
+              <input
+                type="checkbox"
+                checked={draft.includes(value)}
+                onChange={(event) =>
+                  setDraft(
+                    event.target.checked
+                      ? [...draft, value]
+                      : draft.filter((item) => item !== value),
+                  )
+                }
+              />
+              <span className="min-w-0 break-words">{text}</span>
+            </label>
+          ))}
+      </div>
+    </fieldset>
+  ) : type === "number" || type === "date" ? (
+    <div className="grid grid-cols-2 gap-2">
+      {(type === "date" ? ["From", "To"] : ["At least", "At most"]).map(
+        (text, index) => (
+          <label key={text} className="flex min-w-0 flex-col gap-1">
+            <span className="font-medium">
+              {title ? `${title}, ${text.toLowerCase()}` : text}
+            </span>
+            <input
+              type={type}
+              step={type === "number" ? "any" : undefined}
+              value={draft[index] ?? ""}
+              onChange={(event) => setAt(index, event.target.value)}
+              onKeyDown={onKeyDown}
+              className={`w-full min-w-0 ${inputClass}`}
+            />
+          </label>
+        ),
+      )}
+    </div>
+  ) : (
+    <label className="flex flex-col gap-1">
+      <span className="font-medium">
+        {title ? `${title} contains` : "Contains"}
+      </span>
+      <input
+        type="search"
+        value={draft[0] ?? ""}
+        maxLength={100}
+        onChange={(event) => setDraft([event.target.value])}
+        onKeyDown={onKeyDown}
+        className={`w-full ${inputClass}`}
+      />
+    </label>
   );
 }
 
@@ -55,11 +165,10 @@ function MenuBody({
   tools: Tools;
   close: () => void;
 }) {
-  const { key, label, options = [] } = column;
+  const { key } = column;
   const type = column.type ?? "text";
   const saved = state.filters[key] ?? [];
   const [draft, setDraft] = useState(saved);
-  const [find, setFind] = useState("");
   const update = (next: TableState) => {
     change(next);
     close();
@@ -72,10 +181,6 @@ function MenuBody({
     event.preventDefault();
     apply(draft);
   };
-  const setAt = (index: number, value: string) =>
-    setDraft(
-      [0, 1].map((item) => (item === index ? value : (draft[item] ?? ""))),
-    );
 
   return (
     <div className="flex flex-col gap-3">
@@ -108,79 +213,12 @@ function MenuBody({
         })}
       </div>
       <div className="border-t border-zinc-200 pt-3 dark:border-zinc-800">
-        {isPicked(column) ? (
-          <fieldset className="min-w-0">
-            <legend className="mb-2 font-medium">Show only</legend>
-            {options.length > 10 && (
-              <input
-                type="search"
-                value={find}
-                aria-label={`Find a value in ${label}`}
-                placeholder="Find"
-                onChange={(event) => setFind(event.target.value)}
-                onKeyDown={onKeyDown}
-                className={`mb-2 w-full ${inputClass}`}
-              />
-            )}
-            <div className="max-h-52 overflow-y-auto">
-              {options
-                .filter((option) =>
-                  option.label
-                    .toLowerCase()
-                    .includes(find.trim().toLowerCase()),
-                )
-                .map(({ value, label: text }) => (
-                  <label
-                    key={value}
-                    className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={draft.includes(value)}
-                      onChange={(event) =>
-                        setDraft(
-                          event.target.checked
-                            ? [...draft, value]
-                            : draft.filter((item) => item !== value),
-                        )
-                      }
-                    />
-                    <span className="min-w-0 break-words">{text}</span>
-                  </label>
-                ))}
-            </div>
-          </fieldset>
-        ) : type === "number" || type === "date" ? (
-          <div className="grid grid-cols-2 gap-2">
-            {(type === "date" ? ["From", "To"] : ["At least", "At most"]).map(
-              (text, index) => (
-                <label key={text} className="flex min-w-0 flex-col gap-1">
-                  <span className="font-medium">{text}</span>
-                  <input
-                    type={type}
-                    step={type === "number" ? "any" : undefined}
-                    value={draft[index] ?? ""}
-                    onChange={(event) => setAt(index, event.target.value)}
-                    onKeyDown={onKeyDown}
-                    className={`w-full min-w-0 ${inputClass}`}
-                  />
-                </label>
-              ),
-            )}
-          </div>
-        ) : (
-          <label className="flex flex-col gap-1">
-            <span className="font-medium">Contains</span>
-            <input
-              type="search"
-              value={draft[0] ?? ""}
-              maxLength={100}
-              onChange={(event) => setDraft([event.target.value])}
-              onKeyDown={onKeyDown}
-              className={`w-full ${inputClass}`}
-            />
-          </label>
-        )}
+        <FilterField
+          column={column}
+          draft={draft}
+          setDraft={setDraft}
+          onKeyDown={onKeyDown}
+        />
       </div>
       <div className="flex gap-2">
         <button
@@ -261,7 +299,7 @@ export function ColumnButton({
         aria-label={`Sort or filter by ${column.label.toLowerCase()}`}
         onToggle={(event) => setIsOpen(event.newState === "open")}
         style={{ ...place, width: WIDTH, right: "auto", bottom: "auto" }}
-        className="absolute m-0 rounded-xl border border-zinc-200 bg-white p-3 text-left text-sm font-normal whitespace-normal text-zinc-900 shadow-lg dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+        className={`p-3 ${popoverClass}`}
       >
         {isOpen && (
           <MenuBody
