@@ -7,6 +7,7 @@ import CalendarCard from "./calendar/calendar-card";
 import WithClock from "./clock/clock-card";
 import { loadChildren } from "./family";
 import StudentPhoto from "./student-photo";
+import FamilyTabs from "./students/[id]/family-tabs";
 import { studentPath } from "./students/[id]/student-tabs";
 
 /** Opens a family's only student, or lists a parent's children. */
@@ -37,6 +38,7 @@ export default async function FamilyHome({ user }: { user: User }) {
   const photos = await getPhotoUrls(children.map((child) => child.id));
   return (
     <>
+      <FamilyTabs />
       <h1 className="text-3xl font-semibold tracking-tight">Your children</h1>
       <ul className="mt-8 grid gap-4 sm:grid-cols-2">
         {children.map((child) => (

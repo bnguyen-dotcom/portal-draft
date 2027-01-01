@@ -233,6 +233,8 @@ body {
       top: 0;
       z-index: 20;
     }
+    /* The same space in both, so the header lines up with the page. */
+    header,
     header ~ main {
       padding-right: calc(var(--side) + 1.5rem);
     }
@@ -265,6 +267,12 @@ body {
     &:has(.main-tabs li:nth-child(2)) .family-tabs {
       top: calc(4rem + 1px + 0.75rem + 2 * 2.75rem);
     }
+    /* Whose tabs they are, for parents with several children. */
+    .family-name {
+      display: block;
+      padding: 0.75rem 1.25rem 0.25rem;
+      font-size: 0.75rem;
+    }
     &:has(.family-tabs) .main-tabs a {
       border-color: transparent;
     }
@@ -281,6 +289,7 @@ body {
     }
   }
   :root[data-tabs="left"] {
+    header,
     header ~ main {
       padding-right: 1rem;
       padding-left: calc(var(--side) + 1.5rem);
@@ -297,7 +306,7 @@ body {
   }
   :root:is([data-tabs="side"], [data-tabs="left"])[data-banner="color"]
     .family-tabs
-    a {
+    :is(a, .family-name) {
     color: white;
     outline-color: white;
     border-color: transparent;

@@ -1,6 +1,7 @@
 import { type ReactNode, Suspense } from "react";
 import { can, requireUser, type User } from "../../lib/session";
 import { NoAccess } from "../allowed";
+import FamilyTabs from "../students/[id]/family-tabs";
 import { areMessagesOn } from "./data";
 
 export const LoadError = () => (
@@ -44,6 +45,7 @@ export default function MessagesFrame({
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
       <div className="mx-auto w-full max-w-page">
+        <FamilyTabs />
         {title && (
           <h1 className="mb-6 text-3xl font-semibold tracking-tight">
             {title}

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requireUser } from "../../lib/session";
 import { boxClass, mutedClass } from "../grades/styles";
 import { areMessagesOn } from "../messages/data";
+import FamilyTabs from "../students/[id]/family-tabs";
 import MessagesSwitch from "./messages-switch";
 import SettingsForm from "./settings-form";
 
@@ -55,6 +56,9 @@ async function PortalSettings() {
 export default function SettingsPage() {
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
+      <div className="mx-auto w-full max-w-page">
+        <FamilyTabs />
+      </div>
       <div className="mx-auto w-full max-w-3xl">
         <h1 className="mb-6 text-3xl font-semibold tracking-tight">Settings</h1>
         <Suspense fallback={<p>Loading…</p>}>

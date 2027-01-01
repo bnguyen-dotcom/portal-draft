@@ -11,5 +11,8 @@ export const tabLabels: Record<StudentTab, string> = {
   profile: "Profile",
 };
 
+/** A cookie with the child whose record a parent opened last. */
+export const LAST_CHILD = "portal-child";
+
 export const tabPath = (id: string, tab: string) =>
   `/dashboard/students/${id}${tab && `/${tab}`}`;
