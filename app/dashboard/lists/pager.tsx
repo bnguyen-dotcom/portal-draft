@@ -14,7 +14,9 @@ export default function Pager({
   page,
   pageCount,
   size,
+  usualSize,
   total,
+  nouns = ["entry", "entries"],
   isBelow = false,
 }: {
   path: string;
@@ -22,13 +24,20 @@ export default function Pager({
   page: number;
   pageCount: number;
   size: number;
+  /** How many rows it shows when nobody chose. */
+  usualSize: number;
   total: number;
+  /** What the rows are, for one and for more. */
+  nouns?: [string, string];
   /** Under the list: only the pages, and they start at the top again. */
   isBelow?: boolean;
 }) {
   const { isPending, show } = useListUrl(path);
   const goTo = (number: number, rows = size) => {
-    const extra = { ...sizeQuery(rows), ...(number > 1 && { page: number }) };
+    const extra = {
+      ...sizeQuery(rows, usualSize),
+      ...(number > 1 && { page: number }),
+    };
     show(state, { extra, scroll: isBelow });
   };
   const first = (page - 1) * size + 1;
@@ -60,8 +69,8 @@ export default function Pager({
           </label>
           <p role="status" className={mutedClass}>
             {total === 0
-              ? "No entries"
-              : `${format(first)}–${format(Math.min(total, first + size - 1))} of ${format(total)} ${total === 1 ? "entry" : "entries"}`}
+              ? `No ${nouns[1]}`
+              : `${format(first)}–${format(Math.min(total, first + size - 1))} of ${format(total)} ${nouns[total === 1 ? 0 : 1]}`}
           </p>
         </div>
       )}

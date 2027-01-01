@@ -20,6 +20,7 @@ export default function StudentPhoto({
       // The links are private and expire, so next/image can't optimize them.
       // eslint-disable-next-line @next/next/no-img-element
       <img
+        loading="lazy"
         src={url}
         // In the list, the name is right beside the photo.
         alt={size !== "large" ? "" : `Photo of ${firstName} ${lastName}`}

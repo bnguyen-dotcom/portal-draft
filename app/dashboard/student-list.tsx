@@ -1,28 +1,29 @@
-import Form from "next/form";
 import Link from "next/link";
 import { visibleStudents } from "../lib/access";
 import { query } from "../lib/db";
 import { getPhotoUrls } from "../lib/photos";
 import type { User } from "../lib/session";
 import DataTable, { type DataRow } from "./lists/data-table";
+import FilterButton from "./lists/filter-button";
+import { readSize, sizeQuery } from "./lists/page-size";
+import Pager from "./lists/pager";
 import {
   filterConditions,
   type SqlColumn,
   sortExpression,
   toPatterns,
 } from "./lists/table-sql";
-import {
-  type Column,
-  isPicked,
-  type TableState,
-  toQuery,
-} from "./lists/table-state";
+import { type Column, type TableState, toQuery } from "./lists/table-state";
+import UrlSearch from "./lists/url-search";
 import UrlTable from "./lists/url-table";
 import { loadColumns, studentColumns } from "./student-filters";
 import StudentPhoto from "./student-photo";
 import { studentPath } from "./students/[id]/student-tabs";
 
-const PAGE_SIZE = 25;
+const USUAL_SIZE = 25;
+
+/** How many students to show, from the URL. */
+export const readStudentSize = (rows: unknown) => readSize(rows, USUAL_SIZE);
 
 export type StudentRow = {
   id: string;
@@ -68,6 +69,7 @@ export async function loadStudents(
   user: User,
   state: TableState,
   requestedPage: number,
+  size: number,
 ) {
   // Every word must appear in a name or ID, so "ana lopez" finds Ana Lopez.
   const params: unknown[] = [toPatterns(state.search)];
@@ -86,7 +88,7 @@ export async function loadStudents(
     params,
   );
   const { total } = count.rows[0];
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / size));
   const page = Math.min(requestedPage, pageCount);
 
   const { rows } = await query<StudentRow>(
@@ -105,109 +107,20 @@ export async function loadStudents(
        ORDER BY en.entry_date DESC, en.enrollment_id LIMIT 1
      ) e ON true
      ORDER BY s.place`,
-    [...params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+    [...params, size, (page - 1) * size],
   );
   const photoUrls = await getPhotoUrls(rows.map((row) => row.id));
-  return { rows, photoUrls, total, page, pageCount };
+  return { rows, photoUrls, total, page, pageCount, size };
 }
 
 /** Builds a link to the list, leaving out anything that isn't set. */
 export const listHref = (
   state: Partial<TableState>,
-  page?: number,
-  pathname = "/dashboard/students",
-) => ({ pathname, query: { ...toQuery(state), ...(page && { page }) } });
-
-/** Every filter in one place, including those without a column. */
-function FilterMenu({
-  columns,
-  filters,
-}: {
-  columns: Column[];
-  filters: TableState["filters"];
-}) {
-  const activeCount = columns.filter(({ key }) => filters[key]).length;
-  return (
-    <details className="relative">
-      <summary
-        aria-label={`Filters, ${activeCount} active`}
-        title="Filters"
-        className="flex h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-zinc-400 bg-white px-3 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-zinc-600 dark:bg-zinc-950 dark:hover:bg-zinc-900 [&::-webkit-details-marker]:hidden"
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-5"
-        >
-          <path d="M3 4h18l-7 8.5V19l-4 2v-8.5L3 4z" />
-        </svg>
-        {activeCount > 0 && (
-          <span className="flex size-5 items-center justify-center rounded-full bg-blue-600 text-xs font-medium text-white">
-            {activeCount}
-          </span>
-        )}
-      </summary>
-      <div className="absolute right-0 z-10 mt-2 w-72 rounded-xl border border-zinc-200 bg-white p-4 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-950">
-        <div className="mb-4 flex max-h-96 flex-col gap-4 overflow-y-auto">
-          {columns.map(({ key, label, options = [] }) => (
-            <fieldset key={key} className="min-w-0">
-              <legend className="mb-1 font-medium">{label}</legend>
-              {options.map((option) => (
-                <label
-                  key={option.value}
-                  className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
-                >
-                  <input
-                    type="checkbox"
-                    name={key}
-                    value={option.value}
-                    defaultChecked={filters[key]?.includes(option.value)}
-                  />
-                  <span className="min-w-0 break-words">{option.label}</span>
-                </label>
-              ))}
-            </fieldset>
-          ))}
-        </div>
-        <button
-          type="submit"
-          className="h-10 w-full cursor-pointer rounded-lg bg-blue-600 font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-        >
-          Apply filters
-        </button>
-      </div>
-    </details>
-  );
-}
-
-function PageLink({
-  href,
-  disabled,
-  children,
-}: {
-  href: ReturnType<typeof listHref>;
-  disabled: boolean;
-  children: string;
-}) {
-  const className =
-    "rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium dark:border-zinc-700";
-  if (disabled) {
-    return <span className={`${className} opacity-40`}>{children}</span>;
-  }
-  return (
-    <Link
-      href={href}
-      className={`${className} bg-white hover:bg-zinc-100 dark:bg-zinc-950 dark:hover:bg-zinc-900`}
-    >
-      {children}
-    </Link>
-  );
-}
+  extra?: Record<string, string>,
+) => ({
+  pathname: "/dashboard/students",
+  query: { ...extra, ...toQuery(state) },
+});
 
 const toRows = (
   user: User,
@@ -262,10 +175,10 @@ export function StudentTable({
   );
 }
 
-/** One page of a longer list, with links to the others. */
+/** One page of a longer list, with ways to get to the others. */
 export function StudentResults({
   user,
-  data: { rows, photoUrls, total, page, pageCount },
+  data: { rows, photoUrls, ...counts },
   columns,
   state,
   path,
@@ -284,8 +197,17 @@ export function StudentResults({
         plain: true,
       },
   );
+  const { pageCount, size } = counts;
+  const pages = {
+    path,
+    state,
+    ...counts,
+    usualSize: USUAL_SIZE,
+    nouns: ["student", "students"] satisfies [string, string],
+  };
   return (
     <>
+      <Pager {...pages} />
       <UrlTable
         columns={shown}
         otherFilters={columns.filter(
@@ -294,24 +216,9 @@ export function StudentResults({
         rows={toRows(user, rows, photoUrls)}
         state={state}
         path={path}
+        keep={sizeQuery(size, USUAL_SIZE)}
       />
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          {total.toLocaleString("en-US")} {total === 1 ? "student" : "students"}{" "}
-          · Page {page} of {pageCount.toLocaleString("en-US")}
-        </p>
-        <nav aria-label="Student pages" className="flex gap-2">
-          <PageLink href={listHref(state, page - 1, path)} disabled={page <= 1}>
-            Previous
-          </PageLink>
-          <PageLink
-            href={listHref(state, page + 1, path)}
-            disabled={page >= pageCount}
-          >
-            Next
-          </PageLink>
-        </nav>
-      </div>
+      {pageCount > 1 && <Pager {...pages} isBelow />}
     </>
   );
 }
@@ -320,13 +227,15 @@ export default async function StudentList({
   user,
   state,
   page,
+  size,
 }: {
   user: User;
   state: TableState;
   page: number;
+  size: number;
 }) {
   const data = await Promise.all([
-    loadStudents(user, state, page),
+    loadStudents(user, state, page, size),
     loadColumns(user),
   ]).catch((error: Error) => {
     console.error("Loading students failed:", error.message);
@@ -344,56 +253,24 @@ export default async function StudentList({
   const [students, columns] = data;
   const { search, sort, filters } = state;
   const isNarrowed = search !== "" || Object.keys(filters).length > 0;
-  // The form only has the ticked filters, so it has to carry the others.
-  const others = toQuery({
-    sort,
-    filters: Object.fromEntries(
-      columns
-        .filter((column) => !isPicked(column) && filters[column.key])
-        .map(({ key }) => [key, filters[key]]),
-    ),
-  });
+  const list = {
+    path: "/dashboard/students",
+    state,
+    keep: sizeQuery(size, USUAL_SIZE),
+  };
   return (
     <>
-      {/* The key resets the fields and closes the menu when the list changes. */}
-      <Form
-        key={JSON.stringify(state)}
-        action="/dashboard/students"
-        className="mb-4 flex flex-wrap gap-2"
-      >
-        <input
-          type="search"
-          name="q"
-          defaultValue={search}
-          maxLength={100}
-          aria-label="Search students by name or ID"
-          placeholder="Search by name or ID"
-          className="h-11 min-w-0 flex-1 rounded-lg border border-zinc-400 bg-white px-3 text-base outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 dark:border-zinc-600 dark:bg-zinc-950"
-        />
-        <button
-          type="submit"
-          className="h-11 cursor-pointer rounded-lg bg-blue-600 px-5 font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-        >
-          Search
-        </button>
-        <FilterMenu columns={columns.filter(isPicked)} filters={filters} />
-        {Object.entries(others).map(([name, value]) => (
-          <input
-            key={name}
-            type="hidden"
-            name={name}
-            value={[value].flat()[0]}
-          />
-        ))}
+      <UrlSearch key={search} {...list} label="Search by name or ID">
+        <FilterButton {...list} columns={columns} />
         {search && (
           <Link
-            href={listHref({ sort, filters })}
-            className="flex h-11 items-center px-2 text-sm font-medium hover:underline"
+            href={listHref({ sort, filters }, list.keep)}
+            className="flex h-10 items-center px-2 text-sm font-medium hover:underline"
           >
             Clear search
           </Link>
         )}
-      </Form>
+      </UrlSearch>
 
       {students.total === 0 && !isNarrowed ? (
         <p>No students yet.</p>

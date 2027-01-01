@@ -26,6 +26,7 @@ export const metadata: Metadata = {
   title: "Activity | Portal",
 };
 
+const USUAL_SIZE = 50;
 const PATH = "/dashboard/users/activity";
 
 const columns: Column[] = [
@@ -113,7 +114,7 @@ async function Activity({
 
   const urlParams = await searchParams;
   const state = readState(urlParams, columns);
-  const size = readSize(urlParams.rows);
+  const size = readSize(urlParams.rows, USUAL_SIZE);
   const result = await loadActivity(
     state,
     readPage(urlParams.page),
@@ -137,8 +138,16 @@ async function Activity({
       .map(({ value }) => ({ value, label: value })),
   }));
   // A new search or filter starts at the first page, with as many rows.
-  const list = { path: PATH, state, keep: sizeQuery(size) };
-  const pages = { path: PATH, state, page, pageCount, size, total };
+  const list = { path: PATH, state, keep: sizeQuery(size, USUAL_SIZE) };
+  const pages = {
+    path: PATH,
+    state,
+    page,
+    pageCount,
+    size,
+    usualSize: USUAL_SIZE,
+    total,
+  };
 
   return (
     <>

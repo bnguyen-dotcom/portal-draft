@@ -7,7 +7,7 @@ import { can, requireUser } from "../../lib/session";
 import Allowed, { NoAccess } from "../allowed";
 import { readPage, readState } from "../lists/table-state";
 import { columnsFor } from "../student-filters";
-import StudentList from "../student-list";
+import StudentList, { readStudentSize } from "../student-list";
 
 export const metadata: Metadata = {
   title: "Students | Portal",
@@ -26,6 +26,7 @@ async function Students({
       user={user}
       state={readState(urlParams, columnsFor(user))}
       page={readPage(urlParams.page)}
+      size={readStudentSize(urlParams.rows)}
     />
   );
 }
