@@ -5,7 +5,14 @@ import { isUuid } from "../../../lib/uuid";
 import FileLinks from "../../assignments/file-links";
 import { BackLink } from "../../grades/parts";
 import { boxClass, mutedClass } from "../../grades/styles";
-import { boxes, describeSender, findAnswers, loadThread } from "../data";
+import {
+  boxes,
+  describeSender,
+  findAnswers,
+  folderPage,
+  loadThread,
+} from "../data";
+import { loadDraft } from "../drafts";
 import MessagesFrame, { checkMessages, failed, LoadError } from "../frame";
 import MailWindow from "../mail-window";
 import RichView from "../rich-view";
@@ -23,8 +30,12 @@ async function Thread({ params, searchParams }: Props) {
   if (!user) return notice;
   const [{ thread: id }, { sent }] = await Promise.all([params, searchParams]);
   if (!isUuid(id)) notFound();
-  const thread = await loadThread(user, id).catch(failed);
-  if (thread === undefined) return <LoadError />;
+  const loaded = await Promise.all([
+    loadThread(user, id),
+    loadDraft(user, { threadId: id }),
+  ]).catch(failed);
+  if (!loaded) return <LoadError />;
+  const [thread, draft] = loaded;
   if (!thread) notFound();
 
   const { subject, messages } = thread;
@@ -35,7 +46,7 @@ async function Thread({ params, searchParams }: Props) {
   );
   const isArchived = messages.every((message) => message.is_archived);
   const box = isArchived ? "archived" : received.length > 0 ? "inbox" : "sent";
-  const boxPage = `/dashboard/messages${box === "inbox" ? "" : `?box=${box}`}`;
+  const boxPage = folderPage(box);
   return (
     <MailWindow current={box}>
       <BackLink href={boxPage} label={boxes[box]} />
@@ -101,6 +112,7 @@ async function Thread({ params, searchParams }: Props) {
             // Starts with the latest person again after each message.
             key={messages.at(-1)?.message_id}
             threadId={id}
+            saved={draft}
             answers={answers.map((message) => ({
               id: message.message_id,
               label: message.is_received

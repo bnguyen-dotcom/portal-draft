@@ -4,16 +4,16 @@ import { randomUUID } from "node:crypto";
 import { query } from "../../lib/db";
 import {
   createUpload,
-  deleteFile,
   getUploadedFile,
   messageFileKey,
 } from "../../lib/documents";
-import { can, getUser, type User } from "../../lib/session";
+import { can, getUser } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
 import { cleanFileName } from "../assignments/rules";
 import { MAX_ATTACHED_MB } from "./file-limits";
+import { removeUnsent } from "./unsent-files";
 
-/** Files someone attached but hasn't sent yet. */
+/** Files someone attached but hasn't sent or saved in a draft yet. */
 const MAX_UNSENT = 50;
 
 const logError = (what: string, error: unknown) =>
@@ -28,19 +28,6 @@ async function getSender() {
   return user && can(user, "messages") ? user : null;
 }
 
-/** Takes away files that were never sent. Sent ones can't be removed. */
-async function removeUnsent(user: User, which: string, value: string) {
-  const { rows } = await query<{ file_id: string }>(
-    `DELETE FROM public.message_files
-     WHERE uploaded_by = $1 AND message_id IS NULL AND ${which}
-     RETURNING file_id`,
-    [user.id, value],
-  );
-  await Promise.all(
-    rows.map(({ file_id }) => deleteFile(messageFileKey(user.id, file_id))),
-  );
-}
-
 /** Step 1: gives the browser a place to send the file to. */
 export async function startAttaching(contentType: string) {
   const user = await getSender();
@@ -48,12 +35,12 @@ export async function startAttaching(contentType: string) {
   try {
     await removeUnsent(
       user,
-      "uploaded_at < now() - $2::interval",
+      "draft_id IS NULL AND uploaded_at < now() - $2::interval",
       "2 days",
     ).catch((error) => logError("Removing unsent files", error));
     const { rows } = await query<{ count: number }>(
       `SELECT count(*)::int AS count FROM public.message_files
-       WHERE uploaded_by = $1 AND message_id IS NULL`,
+       WHERE uploaded_by = $1 AND message_id IS NULL AND draft_id IS NULL`,
       [user.id],
     );
     if (rows[0].count >= MAX_UNSENT) return null;

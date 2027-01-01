@@ -160,15 +160,32 @@ const escape = (text: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
+/** The form browsers use in the page, which the styles look for. */
+const toRgb = (hex: string) =>
+  `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+
 function lineToHtml({ pieces }: Line) {
   const html = pieces
-    .map(({ text, bold, italic, underline, strike, link }) => {
+    .map((piece) => {
+      const { text, bold, italic, underline, strike, link } = piece;
       let shown = escape(text).replaceAll("\n", "<br>");
       if (bold) shown = `<b>${shown}</b>`;
       if (italic) shown = `<i>${shown}</i>`;
       if (underline) shown = `<u>${shown}</u>`;
       if (strike) shown = `<strike>${shown}</strike>`;
-      return link ? `<a href="${escape(link)}">${shown}</a>` : shown;
+      if (link) shown = `<a href="${escape(link)}">${shown}</a>`;
+      if (piece.highlight) {
+        const { value } = highlights[piece.highlight];
+        shown = `<span style="background-color: ${toRgb(value)}">${shown}</span>`;
+      }
+      const look = [
+        piece.color && `color="${textColors[piece.color].value}"`,
+        piece.size && `size="${piece.size}"`,
+        piece.font && `face="${fonts[piece.font].family}"`,
+      ].filter(Boolean);
+      return look.length > 0
+        ? `<font ${look.join(" ")}>${shown}</font>`
+        : shown;
     })
     .join("");
   return html || "<br>";
@@ -179,7 +196,13 @@ export function pastedToHtml(html: string) {
   // This only reads the page. Nothing in it runs or loads.
   const { body } = new DOMParser().parseFromString(html, "text/html");
   const lines = readElement(body, true);
-  if (lines.length === 1 && !lines[0].list) return lineToHtml(lines[0]);
+  return lines.length === 1 && !lines[0].list
+    ? lineToHtml(lines[0])
+    : linesToHtml(lines);
+}
+
+/** The same lines for the editor, with everything from a message escaped. */
+export function linesToHtml(lines: Line[]) {
   let shown = "";
   // The lists that are open, from the outside in.
   let open: string[] = [];
@@ -188,9 +211,13 @@ export function pastedToHtml(html: string) {
     open = open.slice(0, depth);
   };
   for (const line of lines) {
+    const align = line.align ? ` style="text-align: ${line.align}"` : "";
     if (!line.list) {
       close(0);
-      shown += `<div>${lineToHtml(line)}</div>`;
+      const { indent = 0 } = line;
+      shown += "<blockquote>".repeat(indent);
+      shown += `<div${align}>${lineToHtml(line)}</div>`;
+      shown += "</blockquote>".repeat(indent);
       continue;
     }
     const tag = line.list === "bullets" ? "ul" : "ol";
@@ -200,7 +227,7 @@ export function pastedToHtml(html: string) {
       open.push(tag);
       shown += `<${tag}>`;
     }
-    shown += `<li>${lineToHtml(line)}</li>`;
+    shown += `<li${align}>${lineToHtml(line)}</li>`;
   }
   close(0);
   return shown;

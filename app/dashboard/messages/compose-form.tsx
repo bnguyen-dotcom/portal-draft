@@ -1,12 +1,15 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { submitTo } from "../../submit-form";
 import { inputClass, mutedClass } from "../grades/styles";
 import PickedList from "../users/picked-list";
 import { sendMessage } from "./actions";
+import type { Draft } from "./drafts";
 import MessageBox from "./message-box";
 import type { Contact, Target } from "./people";
+import { useDraft } from "./use-draft";
 
 /** A box that finds people as you type. */
 function PeoplePicker({
@@ -94,17 +97,42 @@ function PeoplePicker({
 export default function ComposeForm({
   targets,
   first,
+  draftId,
+  saved,
 }: {
   targets: Target[];
-  /** Already chosen, from a link to write to someone. */
+  /** Already chosen, in the draft or from a link to write to someone. */
   first: Contact[];
+  draftId: string;
+  /** The draft it starts with, if there is one. */
+  saved: Draft | null;
 }) {
+  const router = useRouter();
   const [state, action, isPending] = useActionState(sendMessage, null);
   const [people, setPeople] = useState(first);
-  const [groups, setGroups] = useState<Target[]>([]);
+  const [groups, setGroups] = useState(() =>
+    targets.filter(({ value }) => saved?.groups.includes(value)),
+  );
+  const form = useRef<HTMLFormElement>(null);
+  const { status, check, pause, discard } = useDraft({
+    form,
+    draftId,
+    threadId: null,
+    isSaved: !!saved,
+    state,
+  });
   const places = [...new Set(targets.map(({ place }) => place))];
   return (
-    <form onSubmit={submitTo(action)} className="flex flex-col gap-5">
+    <form
+      ref={form}
+      onInput={check}
+      onSubmit={(event) => {
+        pause();
+        submitTo(action)(event);
+      }}
+      className="flex flex-col gap-5"
+    >
+      <input type="hidden" name="draft" value={draftId} />
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-base font-semibold">To</p>
         <PickedList
@@ -171,6 +199,7 @@ export default function ComposeForm({
         Subject
         <input
           name="subject"
+          defaultValue={saved?.subject}
           required
           maxLength={150}
           autoComplete="off"
@@ -182,6 +211,13 @@ export default function ComposeForm({
         isPending={isPending}
         isReady={people.length + groups.length > 0}
         state={state}
+        first={saved}
+        draft={{
+          status,
+          onDiscard: async () => {
+            if (await discard()) router.push("/dashboard/messages");
+          },
+        }}
       />
     </form>
   );

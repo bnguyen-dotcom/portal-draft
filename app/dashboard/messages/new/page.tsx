@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import { isFamily } from "../../../lib/permissions";
+import { isUuid } from "../../../lib/uuid";
 import { mutedClass } from "../../grades/styles";
 import ComposeForm from "../compose-form";
+import { loadDraft } from "../drafts";
 import MessagesFrame, { checkMessages, failed, LoadError } from "../frame";
 import MailWindow from "../mail-window";
 import { findContacts, loadTargets } from "../people";
@@ -15,13 +18,21 @@ async function NewMessage({
 }: Pick<PageProps<"/dashboard/messages/new">, "searchParams">) {
   const { user, notice } = await checkMessages();
   if (!user) return notice;
-  const { to } = await searchParams;
-  const loaded = await Promise.all([
-    loadTargets(user),
-    typeof to === "string" ? findContacts(user, "", [to]) : [],
-  ]).catch(failed);
+  const { to, draft } = await searchParams;
+  const draftId = typeof draft === "string" && isUuid(draft) ? draft : null;
+  const load = async () => {
+    const saved = draftId ? await loadDraft(user, { draftId }) : null;
+    const ids = saved?.people ?? (typeof to === "string" ? [to] : []);
+    const [targets, first] = await Promise.all([
+      loadTargets(user),
+      ids.length > 0 ? findContacts(user, "", ids) : [],
+    ]);
+    return { saved, targets, first };
+  };
+  const loaded = await load().catch(failed);
   if (!loaded) return <LoadError />;
-  const [targets, first] = loaded;
+  // A new one each time, so "New message" always starts with an empty form.
+  const id = draftId ?? randomUUID();
   return (
     <MailWindow>
       <h1 className="mb-4 text-2xl font-semibold tracking-tight">
@@ -34,7 +45,7 @@ async function NewMessage({
           school office.
         </p>
       )}
-      <ComposeForm targets={targets} first={first} />
+      <ComposeForm key={id} draftId={id} {...loaded} />
     </MailWindow>
   );
 }

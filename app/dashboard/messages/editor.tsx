@@ -11,8 +11,15 @@ import {
 import { readUrl } from "../assignments/rules";
 import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
 import Icon, { type IconName } from "./icons";
-import { pastedToHtml, readElement } from "./read-editor";
-import { fonts, highlights, NO_HIGHLIGHT, sizes, textColors } from "./rich";
+import { linesToHtml, pastedToHtml, readElement } from "./read-editor";
+import {
+  fonts,
+  highlights,
+  NO_HIGHLIGHT,
+  sizes,
+  textColors,
+  type Line,
+} from "./rich";
 
 const toolClass =
   "flex size-9 cursor-pointer items-center justify-center rounded-md hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-blue-600 aria-expanded:bg-zinc-200 aria-pressed:bg-blue-100 aria-pressed:text-blue-900 dark:hover:bg-zinc-800 dark:aria-expanded:bg-zinc-800 dark:aria-pressed:bg-blue-950 dark:aria-pressed:text-blue-100";
@@ -107,10 +114,13 @@ const Divider = () => (
  */
 export default function Editor({
   label,
+  first,
   onFiles,
   children,
 }: {
   label: string;
+  /** What it starts with. Changing this later does nothing. */
+  first: Line[];
   /** Files that were pasted or dropped on the message. */
   onFiles: (files: File[]) => void;
   /** Shown under the text, inside the box. */
@@ -122,9 +132,18 @@ export default function Editor({
   // Where the cursor was before a menu took the focus.
   const cursor = useRef<Range | null>(null);
   const [look, setLook] = useState(plainLook);
-  const [isEmpty, setIsEmpty] = useState(true);
+  const [isEmpty, setIsEmpty] = useState(first.length === 0);
+  // Always the same, so React leaves what people type alone.
+  const [firstHtml] = useState(() => ({ __html: linesToHtml(first) }));
   const [panel, setPanel] = useState<Panel | null>(null);
   const [linkProblem, setLinkProblem] = useState("");
+
+  // React would put a defaultValue back each time this is drawn again.
+  useEffect(() => {
+    if (field.current && !field.current.value) {
+      field.current.value = JSON.stringify(first);
+    }
+  }, [first]);
 
   useEffect(() => {
     function follow() {
@@ -405,6 +424,7 @@ export default function Editor({
           aria-label={label}
           contentEditable
           suppressContentEditableWarning
+          dangerouslySetInnerHTML={firstHtml}
           onInput={save}
           onPaste={paste}
           onDrop={drop}

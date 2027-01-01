@@ -14,7 +14,12 @@ import { setArchived } from "./actions";
 import Icon from "./icons";
 
 type Notice = { text: string; threadId?: string; wasArchived?: boolean };
-const NoticeContext = createContext<(notice: Notice | null) => void>(() => {});
+export const NoticeContext = createContext<(notice: Notice | null) => void>(
+  () => {},
+);
+
+export const iconButtonClass =
+  "flex size-9 cursor-pointer items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-200 hover:text-black focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white";
 
 const SHOWN_FOR = 12_000;
 
@@ -111,9 +116,7 @@ export function MoveButton({
         })
       }
       className={
-        next
-          ? `flex items-center gap-2 ${secondaryClass}`
-          : "flex size-9 cursor-pointer items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-200 hover:text-black focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+        next ? `flex items-center gap-2 ${secondaryClass}` : iconButtonClass
       }
     >
       <Icon name={isArchived ? "restore" : "trash"} />

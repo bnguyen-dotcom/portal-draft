@@ -61,7 +61,7 @@ const countFiles = (sender: string, files: string) =>
     WHERE f.file_id = ANY (${files}::uuid[]) AND f.uploaded_by = ${sender}
       AND f.message_id IS NULL) = cardinality(${files}::uuid[])`;
 const attachFiles = (sender: string, files: string) =>
-  `UPDATE public.message_files f SET message_id = message.message_id
+  `UPDATE public.message_files f SET message_id = message.message_id, draft_id = NULL
    FROM message WHERE f.file_id = ANY (${files}::uuid[])
      AND f.uploaded_by = ${sender} AND f.message_id IS NULL`;
 
@@ -90,6 +90,7 @@ export async function sendMessage(
     .trim();
   const people = [...new Set(formData.getAll("people").map(String))];
   const chosen = new Set(formData.getAll("groups").map(String));
+  const draft = String(formData.get("draft") ?? "");
   const { body, rich, files, problem } = readBody(formData);
   if (people.length + chosen.size === 0) {
     return failed("Choose who it's for.");
@@ -128,6 +129,7 @@ export async function sendMessage(
       toGroups,
       rich,
       files,
+      isUuid(draft) ? draft : null,
     ];
     const canReach = reachable(user, params);
     const inGroups = targets.map(({ value }) => inTarget(value, params));
@@ -160,6 +162,10 @@ export async function sendMessage(
          RETURNING message_id
        ), attached AS (
          ${attachFiles("$1::text", "$7")}
+       ), drafted AS (
+         DELETE FROM public.message_drafts
+         WHERE draft_id = $8::uuid AND user_id = $1::text
+           AND EXISTS (SELECT 1 FROM message)
        ), sent AS (
          INSERT INTO public.message_recipients (message_id, user_id)
          SELECT message_id, user_id FROM message, receivers
@@ -249,6 +255,10 @@ export async function sendReply(
          RETURNING message_id
        ), attached AS (
          ${attachFiles("$1::text", "$8")}
+       ), drafted AS (
+         DELETE FROM public.message_drafts
+         WHERE thread_id = $5::uuid AND user_id = $1::text
+           AND EXISTS (SELECT 1 FROM message)
        ), sent AS (
          INSERT INTO public.message_recipients (message_id, user_id)
          SELECT message_id, user_id FROM message, receivers

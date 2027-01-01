@@ -22,6 +22,17 @@ export const boxes: Record<Box, string> = {
 export const isBox = (value: unknown): value is Box =>
   typeof value === "string" && Object.hasOwn(boxes, value);
 
+/** The boxes, and drafts, which aren't conversations yet. */
+export type Folder = Box | "drafts";
+export const folders: Record<Folder, string> = {
+  inbox: boxes.inbox,
+  drafts: "Drafts",
+  sent: boxes.sent,
+  archived: boxes.archived,
+};
+export const folderPage = (folder: Folder) =>
+  `/dashboard/messages${folder === "inbox" ? "" : `?box=${folder}`}`;
+
 /** The most conversations a box lists. */
 export const MAX_LISTED = 500;
 

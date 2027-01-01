@@ -6,6 +6,7 @@ import { checkFiles } from "../assignments/upload";
 import { mutedClass, primaryClass, secondaryClass } from "../grades/styles";
 import { postToStorage } from "../students/[id]/post-to-storage";
 import { SaveMessage } from "../users/access-fields";
+import type { Draft } from "./drafts";
 import Editor from "./editor";
 import {
   finishAttaching,
@@ -14,6 +15,13 @@ import {
 } from "./file-actions";
 import { MAX_ATTACHED, MAX_ATTACHED_MB } from "./file-limits";
 import Icon from "./icons";
+import type { DraftStatus } from "./use-draft";
+
+const statuses = {
+  saving: "Saving draft…",
+  saved: "Draft saved",
+  failed: "Couldn't save the draft. Copy your text to be safe.",
+};
 
 type Attached = {
   key: number;
@@ -41,14 +49,27 @@ export default function MessageBox({
   isPending,
   isReady = true,
   state,
+  first,
+  draft,
 }: {
   label: string;
   isPending: boolean;
   /** Whether everything else has been filled in. */
   isReady?: boolean;
   state: { message: string; isError: boolean } | null;
+  /** The draft it starts with, if there is one. */
+  first: Pick<Draft, "rich" | "files"> | null;
+  draft: { status: DraftStatus; onDiscard: () => void };
 }) {
-  const [files, setFiles] = useState<Attached[]>([]);
+  const [files, setFiles] = useState<Attached[]>(() =>
+    (first?.files ?? []).map(({ file_id, file_name, size }, index) => ({
+      // Files added later count up from 0.
+      key: -1 - index,
+      name: file_name,
+      size,
+      fileId: file_id,
+    })),
+  );
   const [problem, setProblem] = useState("");
   const nextKey = useRef(0);
   const removed = useRef(new Set<number>());
@@ -95,7 +116,7 @@ export default function MessageBox({
   const hasFailed = files.some((file) => file.hasFailed);
   return (
     <div className="flex flex-col gap-3">
-      <Editor label={label} onFiles={attach}>
+      <Editor label={label} first={first?.rich ?? []} onFiles={attach}>
         {files.length > 0 && (
           <ul
             aria-label="Attached files"
@@ -167,6 +188,21 @@ export default function MessageBox({
           Up to {MAX_ATTACHED} files, {MAX_ATTACHED_MB} MB each
         </span>
       </div>
+      {draft.status && !isPending && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span role="status" className={mutedClass}>
+            {statuses[draft.status]}
+          </span>
+          <button
+            type="button"
+            onClick={draft.onDiscard}
+            className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-zinc-900"
+          >
+            <Icon name="trash" />
+            Discard draft
+          </button>
+        </div>
+      )}
       <SaveMessage
         state={
           problem

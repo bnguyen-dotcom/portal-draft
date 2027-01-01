@@ -194,7 +194,7 @@ export async function findContacts(user: User, text: string, ids?: string[]) {
        END AS about
      FROM public.portal_users p
      WHERE ${conditions.join(" AND ")}
-     ORDER BY lower(${nameOf("p")}), p.user_id LIMIT 20`,
+     ORDER BY lower(${nameOf("p")}), p.user_id LIMIT ${ids ? ids.length : 20}`,
     params,
   );
   return rows.map(({ id, name, group_name, about }): Contact => ({

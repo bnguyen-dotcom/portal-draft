@@ -17,6 +17,7 @@ const paths = {
   trash: "M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6",
   restore: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 5 5v6",
   inbox: "M3 13h5l2 3h4l2-3h5M3 13l3-8h12l3 8v7H3z",
+  drafts: "M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4",
   sent: "m22 2-7 20-4-9-9-4zM22 2 11 13",
   archived: "M3 4h18v5H3zM5 9v11h14V9M10 13h4",
   write: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",

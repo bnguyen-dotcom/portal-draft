@@ -3,20 +3,15 @@ import Link from "next/link";
 import { mutedClass } from "../grades/styles";
 import DataTable from "../lists/data-table";
 import type { Column } from "../lists/table-state";
-import { type Box, boxes, isBox, loadBox, MAX_LISTED } from "./data";
+import { boxes, folders, isBox, loadBox, MAX_LISTED } from "./data";
+import DraftList from "./draft-list";
+import { EmptyFolder, FileMark } from "./folder-list";
 import MessagesFrame, { checkMessages, failed, LoadError } from "./frame";
-import Icon from "./icons";
 import MailWindow from "./mail-window";
 import { MoveButton } from "./trash";
 
 export const metadata: Metadata = {
   title: "Messages | Portal",
-};
-
-const empty: Record<Box, string> = {
-  inbox: "Your inbox is empty.",
-  sent: "You haven't sent anything yet.",
-  archived: "Nothing is archived.",
 };
 
 async function Messages({
@@ -25,6 +20,16 @@ async function Messages({
   const { user, notice } = await checkMessages();
   if (!user) return notice;
   const { box: requested } = await searchParams;
+  if (requested === "drafts") {
+    return (
+      <MailWindow current="drafts">
+        <h2 className="mb-4 text-xl font-semibold tracking-tight">
+          {folders.drafts}
+        </h2>
+        <DraftList user={user} />
+      </MailWindow>
+    );
+  }
   const box = isBox(requested) ? requested : "inbox";
   const threads = await loadBox(user, box).catch(failed);
   if (!threads) return <LoadError />;
@@ -46,23 +51,10 @@ async function Messages({
         {boxes[box]}
       </h2>
       {threads.length === 0 ? (
-        <div className="flex flex-1 flex-col">
-          <div
-            aria-hidden="true"
-            className="flex border-b border-zinc-200 pb-2 text-sm font-semibold dark:border-zinc-800"
-          >
-            <span className="w-1/4">{box === "sent" ? "To" : "From"}</span>
-            <span className="flex-1">Subject</span>
-            <span>Date</span>
-          </div>
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
-            <Icon
-              name={box}
-              className="size-12 text-zinc-400 dark:text-zinc-600"
-            />
-            <p>{empty[box]}</p>
-          </div>
-        </div>
+        <EmptyFolder
+          folder={box}
+          headings={[box === "sent" ? "To" : "From", "Subject", "Date"]}
+        />
       ) : (
         <DataTable
           key={box}
@@ -107,15 +99,7 @@ async function Messages({
                       </span>
                     )}
                     {thread.subject}
-                    {thread.has_files && (
-                      <>
-                        <Icon
-                          name="attach"
-                          className="ml-1.5 inline size-3.5 align-baseline"
-                        />
-                        <span className="sr-only"> (has files)</span>
-                      </>
-                    )}
+                    {thread.has_files && <FileMark />}
                   </span>
                   <span className={`block truncate ${mutedClass}`}>
                     {thread.preview}

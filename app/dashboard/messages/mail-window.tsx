@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { boxClass, primaryClass } from "../grades/styles";
-import { type Box, boxes } from "./data";
+import { type Folder, folderPage, folders } from "./data";
 import Icon from "./icons";
 import UnreadCount from "./unread-count";
 
-const boxNames = Object.keys(boxes) as Box[];
+const names = Object.keys(folders) as Folder[];
 
 /** The mail window: folders at the side, and what's open next to them. */
 export default function MailWindow({
@@ -13,7 +13,7 @@ export default function MailWindow({
   children,
 }: {
   /** The folder that's open, if one is. */
-  current?: Box;
+  current?: Folder;
   children: ReactNode;
 }) {
   return (
@@ -30,19 +30,19 @@ export default function MailWindow({
         </Link>
         <nav aria-label="Folders" className="mt-3">
           <ul className="flex gap-1 md:flex-col">
-            {boxNames.map((name) => (
+            {names.map((name) => (
               <li key={name} className="flex-1">
                 <Link
-                  href={`/dashboard/messages${name === "inbox" ? "" : `?box=${name}`}`}
+                  href={folderPage(name)}
                   aria-current={name === current ? "page" : undefined}
-                  className={`flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-600 md:justify-start ${
+                  className={`flex h-10 items-center justify-center gap-2 rounded-lg px-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-600 md:justify-start md:px-3 ${
                     name === current
                       ? "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-100"
                       : "hover:bg-zinc-200 dark:hover:bg-zinc-800"
                   }`}
                 >
                   <Icon name={name} className="hidden size-4 sm:block" />
-                  {boxes[name]}
+                  {folders[name]}
                   {name === "inbox" && <UnreadCount />}
                 </Link>
               </li>
