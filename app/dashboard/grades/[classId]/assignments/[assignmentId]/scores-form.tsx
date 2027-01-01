@@ -77,6 +77,7 @@ export default function ScoresForm({
       <fieldset disabled={isPending} className="min-w-0">
         {students.length > 0 && (
           <DataList
+            isForm
             className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`}
             itemClassName="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2"
             note={

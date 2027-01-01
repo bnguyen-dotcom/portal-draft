@@ -1,33 +1,41 @@
 import Link from "next/link";
 import pg from "pg";
 import { query } from "../lib/db";
+import FilterButton from "./lists/filter-button";
+import { sizeQuery } from "./lists/page-size";
+import Pager from "./lists/pager";
+import { readSize } from "./lists/read-size";
 import {
   filterConditions,
   type SqlColumn,
   sortExpression,
   toPatterns,
 } from "./lists/table-sql";
-import { type Column, emptyState, readState } from "./lists/table-state";
+import {
+  type Column,
+  emptyState,
+  readPage,
+  readState,
+} from "./lists/table-state";
 import UrlSearch from "./lists/url-search";
 import UrlTable from "./lists/url-table";
 
-const ROW_LIMIT = 50;
-
-/** Lists the tables in the "public" schema and loads rows from one of them. */
+/** Lists the tables in the "public" schema and loads a page of one of them. */
 async function loadTable(
   requested: string | undefined,
   urlParams: Record<string, string | string[] | undefined>,
 ) {
   const { rows } = await query<{ table_name: string }>(
     `SELECT table_name FROM information_schema.tables
-     WHERE table_schema = 'public' ORDER BY table_name`,
+     WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+     ORDER BY table_name`,
   );
   const tables = rows.map((row) => row.table_name);
 
   // Only names that really exist are used, so the URL can't inject SQL.
   const selected = tables.find((name) => name === requested) ?? tables[0];
   if (!selected) {
-    return { tables, selected, columns: [], state: emptyState, rows: null };
+    return { tables, selected, columns: [], state: emptyState, page: null };
   }
 
   const fields = await query<{ name: string; type: string }>(
@@ -64,9 +72,14 @@ async function loadTable(
   });
 
   const state = readState(urlParams, columns);
-  const params: unknown[] = [toPatterns(state.search)];
+  const params: unknown[] = [];
+  // Reading whole rows as text is slow, so only when they search.
+  const words = toPatterns(state.search);
   const conditions = [
-    "t::text ILIKE ALL ($1::text[])",
+    "TRUE",
+    ...(words.length > 0
+      ? [`t::text ILIKE ALL ($${params.push(words)}::text[])`]
+      : []),
     ...filterConditions(state, sql, params),
   ];
   // Newest first where possible, so a record you just added is at the top.
@@ -75,13 +88,30 @@ async function loadTable(
     (columns.some(({ label }) => label === "created_at")
       ? "t.created_at DESC"
       : null);
-  const result = await query<Record<string, unknown>>(
-    `SELECT t.* FROM public.${pg.escapeIdentifier(selected)} t
-     WHERE ${conditions.join(" AND ")}
-     ${orderBy ? `ORDER BY ${orderBy}` : ""} LIMIT ${ROW_LIMIT + 1}`,
+  const from = `FROM public.${pg.escapeIdentifier(selected)} t
+    WHERE ${conditions.join(" AND ")}`;
+  const count = await query<{ total: number }>(
+    `SELECT count(*)::int AS total ${from}`,
     params,
   );
-  return { tables, selected, columns, state, rows: result.rows };
+  const { total } = count.rows[0];
+  const size = await readSize("tables", urlParams.rows);
+  const pageCount = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(readPage(urlParams.page), pageCount);
+  // The row's place in the table keeps ties in the same order on every page.
+  const result = await query<Record<string, unknown>>(
+    `SELECT t.* ${from}
+     ORDER BY ${orderBy ? `${orderBy}, ` : ""}t.ctid
+     LIMIT ${size} OFFSET ${(page - 1) * size}`,
+    params,
+  );
+  return {
+    tables,
+    selected,
+    columns,
+    state,
+    page: { rows: result.rows, page, pageCount, size, total },
+  };
 }
 
 function formatValue(value: unknown) {
@@ -113,7 +143,7 @@ export default async function DatabaseView({
   }
 
   const { tables, selected, columns, state } = data;
-  if (!data.rows || !selected) {
+  if (!data.page || !selected) {
     return (
       <p className="text-zinc-600 dark:text-zinc-400">
         Connected, but the database has no tables yet.
@@ -121,11 +151,18 @@ export default async function DatabaseView({
     );
   }
 
-  const rows = data.rows.slice(0, ROW_LIMIT);
-  const hasMore = data.rows.length > ROW_LIMIT;
-  const isNarrowed =
-    state.search !== "" || Object.keys(state.filters).length > 0;
-  const list = { path: "/dashboard/tables", keep: { table: selected }, state };
+  const { rows, ...counts } = data.page;
+  const shared = { path: "/dashboard/tables", state };
+  const list = {
+    ...shared,
+    keep: { table: selected, ...sizeQuery(counts.size) },
+  };
+  const pages = {
+    ...shared,
+    ...counts,
+    list: "tables" as const,
+    keep: { table: selected },
+  };
 
   return (
     <>
@@ -147,7 +184,10 @@ export default async function DatabaseView({
         key={`${selected} ${state.search}`}
         {...list}
         label="Search this table"
-      />
+      >
+        <FilterButton key={selected} {...list} columns={columns} />
+      </UrlSearch>
+      <Pager {...pages} />
       <UrlTable
         key={selected}
         {...list}
@@ -158,15 +198,7 @@ export default async function DatabaseView({
         }))}
       />
 
-      <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
-        {rows.length === 0
-          ? isNarrowed
-            ? "No rows match."
-            : "This table is empty."
-          : hasMore
-            ? `Showing the first ${ROW_LIMIT} rows. There are more: filter a column to find them.`
-            : `${rows.length} ${rows.length === 1 ? "row" : "rows"}`}
-      </p>
+      {counts.pageCount > 1 && <Pager {...pages} isBelow />}
     </>
   );
 }

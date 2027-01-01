@@ -2,22 +2,13 @@
 
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { primaryClass, secondaryClass } from "../grades/styles";
-import { FilterField, Icon, popoverClass } from "./column-menu";
+import { FilterField, Icon, popoverClass, type Tools } from "./column-menu";
 import { cleanFilter, type Column, type TableState } from "./table-state";
 import { useListUrl } from "./use-url";
 
 const WIDTH = 320;
 /** What the buttons under the filters need. */
 const BUTTONS = 84;
-
-type Props = {
-  path: string;
-  state: TableState;
-  /** With their options filled in. */
-  columns: Column[];
-  /** Anything else that must stay in the URL. */
-  keep?: Record<string, string>;
-};
 
 function Filters({
   columns,
@@ -87,13 +78,17 @@ function Filters({
 }
 
 /** A filter icon that opens the filters of every column in one place. */
-export default function FilterButton({ path, state, columns, keep }: Props) {
+export function FilterMenu({
+  columns,
+  state,
+  change,
+  isPending = false,
+}: Tools & { isPending?: boolean }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ left: 0, top: 0 });
   const [height, setHeight] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
-  const { isPending, show } = useListUrl(path, keep);
   const count = Object.keys(state.filters).length;
   return (
     <>
@@ -132,7 +127,7 @@ export default function FilterButton({ path, state, columns, keep }: Props) {
       {count > 0 && (
         <button
           type="button"
-          onClick={() => show({ ...state, filters: {} })}
+          onClick={() => change({ ...state, filters: {} })}
           className={secondaryClass}
         >
           Reset filters
@@ -156,16 +151,36 @@ export default function FilterButton({ path, state, columns, keep }: Props) {
       >
         {isOpen && (
           <Filters
-            columns={columns}
+            columns={columns.filter(({ plain }) => !plain)}
             saved={state.filters}
             height={height}
             apply={(filters) => {
-              show({ ...state, filters });
+              change({ ...state, filters });
               menu.current?.hidePopover();
             }}
           />
         )}
       </div>
     </>
+  );
+}
+
+/** The same, for lists that keep their filters in the URL. */
+export default function FilterButton({
+  path,
+  keep,
+  ...tools
+}: Omit<Tools, "change"> & {
+  path: string;
+  /** Anything else that must stay in the URL. */
+  keep?: Record<string, string>;
+}) {
+  const { isPending, show } = useListUrl(path, keep);
+  return (
+    <FilterMenu
+      {...tools}
+      change={(state) => show(state)}
+      isPending={isPending}
+    />
   );
 }

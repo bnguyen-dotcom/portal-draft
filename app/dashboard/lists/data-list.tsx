@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import { Paged } from "./page-bar";
 import type { Column, ListRow } from "./table-state";
 import { ListTools, useList } from "./use-list";
 
@@ -11,7 +12,8 @@ export default function DataList({
   className,
   itemClassName,
   note,
-  limit = Infinity,
+  limit,
+  isForm = false,
 }: {
   columns: Column[];
   rows: (ListRow & { id: string; item: ReactNode })[];
@@ -21,10 +23,19 @@ export default function DataList({
   note?: string;
   /** Folds away the rest until someone asks for it. */
   limit?: number;
+  /** Has things to fill in, so it stays on one page for a full view. */
+  isForm?: boolean;
 }) {
-  const { shown, total, tools } = useList(columns, rows);
+  const list = useList(columns, rows);
+  const { shown, total, tools } = list;
   const [showsAll, setShowsAll] = useState(false);
-  const visible = showsAll ? shown : shown.slice(0, limit);
+  const folds = limit !== undefined;
+  const isWhole = isForm || folds || list.isShort;
+  const visible = !isWhole
+    ? list.visible
+    : folds && !showsAll
+      ? shown.slice(0, limit)
+      : shown;
   return (
     <>
       <ListTools
@@ -34,18 +45,20 @@ export default function DataList({
         note={note}
         asButtons
       />
-      {shown.length === 0 ? (
-        <p>Nothing matches these filters.</p>
-      ) : (
-        <ul className={className}>
-          {visible.map(({ id, item }) => (
-            <li key={id} className={itemClassName}>
-              {item}
-            </li>
-          ))}
-        </ul>
-      )}
-      {shown.length > limit && (
+      <Paged pages={list.pages} isShort={isWhole}>
+        {shown.length === 0 ? (
+          <p>Nothing matches these filters.</p>
+        ) : (
+          <ul className={className}>
+            {visible.map(({ id, item }) => (
+              <li key={id} className={itemClassName}>
+                {item}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Paged>
+      {folds && shown.length > limit && (
         <button
           type="button"
           aria-expanded={showsAll}

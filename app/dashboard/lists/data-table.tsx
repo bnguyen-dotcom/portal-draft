@@ -1,8 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { boxClass, mutedClass } from "../grades/styles";
+import { boxClass } from "../grades/styles";
 import { ColumnButton, type Tools } from "./column-menu";
+import { Paged } from "./page-bar";
 import type { Column, ListRow } from "./table-state";
 import { ListTools, useList } from "./use-list";
 
@@ -101,31 +102,27 @@ export default function DataTable({
   columns,
   rows,
   inCard,
-  limit = Infinity,
 }: {
   columns: Column[];
   rows: DataRow[];
   inCard?: boolean;
-  /** Shows only this many at once. Filters still look through all of them. */
-  limit?: number;
 }) {
-  const { shown, total, tools } = useList(columns, rows);
+  const { shown, visible, pages, isShort, total, tools } = useList(
+    columns,
+    rows,
+  );
   return (
     <>
       <ListTools tools={tools} shown={shown.length} total={total} />
-      <TableView
-        // These have the values to tick, which the given ones don't.
-        columns={tools.columns}
-        rows={shown.slice(0, limit)}
-        tools={total > 1 ? tools : null}
-        inCard={inCard}
-      />
-      {shown.length > limit && (
-        <p className={`mt-3 ${mutedClass}`}>
-          Only the first {limit} are listed here. Filter a column to see the
-          rest.
-        </p>
-      )}
+      <Paged pages={pages} isShort={isShort}>
+        <TableView
+          // These have the values to tick, which the given ones don't.
+          columns={tools.columns}
+          rows={visible}
+          tools={total > 1 ? tools : null}
+          inCard={inCard}
+        />
+      </Paged>
     </>
   );
 }

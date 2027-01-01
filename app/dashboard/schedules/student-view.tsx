@@ -9,9 +9,6 @@ import {
   studentScheduleHref,
 } from "./data";
 
-/** How many students show at once. The filters look through all of them. */
-const SHOWN = 100;
-
 /** Every student's classes, period by period. */
 export default function StudentView({
   schedule,
@@ -39,7 +36,6 @@ export default function StudentView({
 
   return (
     <DataTable
-      limit={SHOWN}
       columns={[
         { key: "student", label: "Student" },
         { key: "grade", label: "Grade", type: "grade" },

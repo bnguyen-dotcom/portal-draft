@@ -9,6 +9,7 @@ import {
   primaryClass,
 } from "../../grades/styles";
 import { type DataRow, TableView } from "../../lists/data-table";
+import { Paged } from "../../lists/page-bar";
 import type { Column } from "../../lists/table-state";
 import { ListTools, useList } from "../../lists/use-list";
 import { SaveMessage } from "../../users/access-fields";
@@ -66,7 +67,10 @@ export default function StudentList({
       })),
     [students],
   );
-  const { shown, total, tools } = useList(columns, rows);
+  const { shown, visible, pages, isShort, total, tools } = useList(
+    columns,
+    rows,
+  );
 
   // Only students who are in the list now, so nobody is changed unseen.
   const chosen = shown.filter(({ id }) => selected.has(id));
@@ -122,36 +126,39 @@ export default function StudentList({
             className="size-4 accent-blue-600"
           />
           Select all {shown.length} in this list
+          {!isShort && pages.pageCount > 1 && ", on every page"}
         </label>
       )}
-      <TableView
-        columns={tools.columns}
-        tools={total > 1 ? tools : null}
-        rows={shown.map((row) => ({
-          ...row,
-          cells: [
-            <input
-              key="select"
-              type="checkbox"
-              checked={selected.has(row.id)}
-              onChange={(event) => select([row.id], event.target.checked)}
-              aria-label={`Select ${row.values[1]}`}
-              className="size-4 accent-blue-600"
-            />,
-            undefined,
-            undefined,
-            undefined,
-            needs.has(row.id) ? (
-              <span
-                key="step"
-                className="font-medium text-amber-700 dark:text-amber-400"
-              >
-                {row.values[4]}
-              </span>
-            ) : undefined,
-          ],
-        }))}
-      />
+      <Paged pages={pages} isShort={isShort}>
+        <TableView
+          columns={tools.columns}
+          tools={total > 1 ? tools : null}
+          rows={visible.map((row) => ({
+            ...row,
+            cells: [
+              <input
+                key="select"
+                type="checkbox"
+                checked={selected.has(row.id)}
+                onChange={(event) => select([row.id], event.target.checked)}
+                aria-label={`Select ${row.values[1]}`}
+                className="size-4 accent-blue-600"
+              />,
+              undefined,
+              undefined,
+              undefined,
+              needs.has(row.id) ? (
+                <span
+                  key="step"
+                  className="font-medium text-amber-700 dark:text-amber-400"
+                >
+                  {row.values[4]}
+                </span>
+              ) : undefined,
+            ],
+          }))}
+        />
+      </Paged>
       <div className={`sticky bottom-0 mt-4 p-4 shadow-lg ${boxClass}`}>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">

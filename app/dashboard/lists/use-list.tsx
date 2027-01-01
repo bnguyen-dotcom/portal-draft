@@ -3,6 +3,10 @@
 import { useMemo, useState } from "react";
 import { inputClass, mutedClass } from "../grades/styles";
 import { ActiveTools, ColumnButton, type Tools } from "./column-menu";
+import { FilterMenu } from "./filter-button";
+import type { Pages } from "./page-bar";
+import { PAGE_SIZES } from "./page-size";
+import { saveSize, useSavedSize } from "./saved-size";
 import {
   applyState,
   type Column,
@@ -10,14 +14,20 @@ import {
   isPicked,
   listOptions,
   type ListRow,
+  type TableState,
 } from "./table-state";
 
-/** Lists longer than this also get one box that looks in every column. */
+/**
+ * Lists longer than this also get one box that looks in every column, and the
+ * filters of every column in one place.
+ */
 const SEARCH_FROM = 10;
 
 /** Sorts and filters a list that is already on the page. */
 export function useList<Row extends ListRow>(given: Column[], rows: Row[]) {
-  const [state, change] = useState(emptyState);
+  const [state, setState] = useState(emptyState);
+  const [wanted, setPage] = useState(1);
+  const size = useSavedSize("lists");
   const columns = useMemo(
     () =>
       given.map((column, index) =>
@@ -31,7 +41,34 @@ export function useList<Row extends ListRow>(given: Column[], rows: Row[]) {
     () => applyState(columns, rows, state),
     [columns, rows, state],
   );
-  return { shown, total: rows.length, tools: { columns, state, change } };
+  const pageCount = Math.max(1, Math.ceil(shown.length / size));
+  // The list can get shorter while someone is on a later page.
+  const page = Math.min(wanted, pageCount);
+  const pages: Pages = {
+    page,
+    pageCount,
+    size,
+    total: shown.length,
+    goTo: setPage,
+    setSize: (next, nextPage) => {
+      saveSize("lists", next);
+      setPage(nextPage);
+    },
+  };
+  const change = (next: TableState) => {
+    setState(next);
+    setPage(1);
+  };
+  return {
+    shown,
+    /** Only the page they're on. */
+    visible: shown.slice((page - 1) * size, page * size),
+    pages,
+    /** Whether even the smallest page has room for all of it. */
+    isShort: rows.length <= PAGE_SIZES[0],
+    total: rows.length,
+    tools: { columns, state, change },
+  };
 }
 
 /** The search box, what is switched on, and how much is left. */
@@ -73,6 +110,7 @@ export function ListTools({
               className={`w-56 ${inputClass}`}
             />
           )}
+          {total > SEARCH_FROM && <FilterMenu {...tools} />}
           {asButtons && (
             <div
               role="group"

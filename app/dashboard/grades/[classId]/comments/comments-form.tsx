@@ -42,6 +42,7 @@ export default function CommentsForm({
       )}
       <fieldset disabled={isPending} className="min-w-0">
         <DataList
+          isForm
           className={`divide-y divide-zinc-200 dark:divide-zinc-800 ${boxClass}`}
           itemClassName="px-4 py-3"
           note={
