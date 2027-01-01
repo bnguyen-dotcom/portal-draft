@@ -1,31 +1,32 @@
 "use client";
 
 import { inputClass, mutedClass, secondaryClass } from "../grades/styles";
-import { PAGE_SIZES, sizeQuery } from "./page-size";
+import { PAGE_SIZES, sizeCookie, type SizedList, sizeQuery } from "./page-size";
 import type { TableState } from "./table-state";
 import { useListUrl } from "./use-url";
+
+const YEAR = 60 * 60 * 24 * 365;
 
 const format = (number: number) => number.toLocaleString("en-US");
 
 /** Goes through the pages of a longer list, or straight to one of them. */
 export default function Pager({
+  list,
   path,
   state,
   page,
   pageCount,
   size,
-  usualSize,
   total,
   nouns = ["entry", "entries"],
   isBelow = false,
 }: {
+  list: SizedList;
   path: string;
   state: TableState;
   page: number;
   pageCount: number;
   size: number;
-  /** How many rows it shows when nobody chose. */
-  usualSize: number;
   total: number;
   /** What the rows are, for one and for more. */
   nouns?: [string, string];
@@ -35,7 +36,7 @@ export default function Pager({
   const { isPending, show } = useListUrl(path);
   const goTo = (number: number, rows = size) => {
     const extra = {
-      ...sizeQuery(rows, usualSize),
+      ...sizeQuery(rows),
       ...(number > 1 && { page: number }),
     };
     show(state, { extra, scroll: isBelow });
@@ -56,6 +57,8 @@ export default function Pager({
             <select
               value={size}
               onChange={(event) => {
+                const cookie = `${sizeCookie(list)}=${event.target.value}`;
+                document.cookie = `${cookie}; path=/dashboard; max-age=${YEAR}; samesite=lax`;
                 // Stays near the rows that were showing.
                 const rows = Number(event.target.value);
                 goTo(Math.ceil(first / rows), rows);

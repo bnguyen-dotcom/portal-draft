@@ -5,7 +5,7 @@ import { getPhotoUrls } from "../lib/photos";
 import type { User } from "../lib/session";
 import DataTable, { type DataRow } from "./lists/data-table";
 import FilterButton from "./lists/filter-button";
-import { readSize, sizeQuery } from "./lists/page-size";
+import { sizeQuery } from "./lists/page-size";
 import Pager from "./lists/pager";
 import {
   filterConditions,
@@ -19,11 +19,6 @@ import UrlTable from "./lists/url-table";
 import { loadColumns, studentColumns } from "./student-filters";
 import StudentPhoto from "./student-photo";
 import { studentPath } from "./students/[id]/student-tabs";
-
-const USUAL_SIZE = 25;
-
-/** How many students to show, from the URL. */
-export const readStudentSize = (rows: unknown) => readSize(rows, USUAL_SIZE);
 
 export type StudentRow = {
   id: string;
@@ -199,10 +194,10 @@ export function StudentResults({
   );
   const { pageCount, size } = counts;
   const pages = {
+    list: "students" as const,
     path,
     state,
     ...counts,
-    usualSize: USUAL_SIZE,
     nouns: ["student", "students"] satisfies [string, string],
   };
   return (
@@ -216,7 +211,7 @@ export function StudentResults({
         rows={toRows(user, rows, photoUrls)}
         state={state}
         path={path}
-        keep={sizeQuery(size, USUAL_SIZE)}
+        keep={sizeQuery(size)}
       />
       {pageCount > 1 && <Pager {...pages} isBelow />}
     </>
@@ -256,7 +251,7 @@ export default async function StudentList({
   const list = {
     path: "/dashboard/students",
     state,
-    keep: sizeQuery(size, USUAL_SIZE),
+    keep: sizeQuery(size),
   };
   return (
     <>

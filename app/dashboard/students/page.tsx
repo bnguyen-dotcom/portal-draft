@@ -5,9 +5,10 @@ import { Suspense } from "react";
 import { isFamily } from "../../lib/permissions";
 import { can, requireUser } from "../../lib/session";
 import Allowed, { NoAccess } from "../allowed";
+import { readSize } from "../lists/read-size";
 import { readPage, readState } from "../lists/table-state";
 import { columnsFor } from "../student-filters";
-import StudentList, { readStudentSize } from "../student-list";
+import StudentList from "../student-list";
 
 export const metadata: Metadata = {
   title: "Students | Portal",
@@ -26,7 +27,7 @@ async function Students({
       user={user}
       state={readState(urlParams, columnsFor(user))}
       page={readPage(urlParams.page)}
-      size={readStudentSize(urlParams.rows)}
+      size={await readSize("students", urlParams.rows)}
     />
   );
 }

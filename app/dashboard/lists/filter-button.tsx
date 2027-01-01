@@ -129,6 +129,15 @@ export default function FilterButton({ path, state, columns, keep }: Props) {
           </span>
         )}
       </button>
+      {count > 0 && (
+        <button
+          type="button"
+          onClick={() => show({ ...state, filters: {} })}
+          className={secondaryClass}
+        >
+          Reset filters
+        </button>
+      )}
       <div
         ref={menu}
         id={id}

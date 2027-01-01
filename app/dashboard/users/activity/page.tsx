@@ -5,8 +5,9 @@ import { query } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
 import FilterButton from "../../lists/filter-button";
-import { readSize, sizeQuery } from "../../lists/page-size";
+import { sizeQuery } from "../../lists/page-size";
 import Pager from "../../lists/pager";
+import { readSize } from "../../lists/read-size";
 import {
   filterConditions,
   type SqlColumn,
@@ -26,7 +27,6 @@ export const metadata: Metadata = {
   title: "Activity | Portal",
 };
 
-const USUAL_SIZE = 50;
 const PATH = "/dashboard/users/activity";
 
 const columns: Column[] = [
@@ -114,7 +114,7 @@ async function Activity({
 
   const urlParams = await searchParams;
   const state = readState(urlParams, columns);
-  const size = readSize(urlParams.rows, USUAL_SIZE);
+  const size = await readSize("activity", urlParams.rows);
   const result = await loadActivity(
     state,
     readPage(urlParams.page),
@@ -138,14 +138,14 @@ async function Activity({
       .map(({ value }) => ({ value, label: value })),
   }));
   // A new search or filter starts at the first page, with as many rows.
-  const list = { path: PATH, state, keep: sizeQuery(size, USUAL_SIZE) };
+  const list = { path: PATH, state, keep: sizeQuery(size) };
   const pages = {
+    list: "activity" as const,
     path: PATH,
     state,
     page,
     pageCount,
     size,
-    usualSize: USUAL_SIZE,
     total,
   };
 

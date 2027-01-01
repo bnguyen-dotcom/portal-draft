@@ -11,14 +11,10 @@ import BarList from "../../bar-list";
 import { type Bells, formatClock } from "../../calendar/days";
 import { linkClass, mutedClass } from "../../grades/styles";
 import { canChangeTimes } from "../../schedules/access";
+import { readSize } from "../../lists/read-size";
 import { readPage, readState, type TableState } from "../../lists/table-state";
 import { columnsFor, compareGrades, loadColumns } from "../../student-filters";
-import {
-  listHref,
-  loadStudents,
-  readStudentSize,
-  StudentResults,
-} from "../../student-list";
+import { listHref, loadStudents, StudentResults } from "../../student-list";
 import { type BellRow, gradesBetween } from "../bell-rows";
 import RowTimes from "../row-times";
 import { formatGrades } from "../format-grades";
@@ -156,7 +152,7 @@ async function SchoolDetails({
     id,
     state,
     readPage(urlParams.page),
-    readStudentSize(urlParams.rows),
+    await readSize("students", urlParams.rows),
   ).catch((error: Error) => {
     console.error("Loading a school failed:", error.message);
     return null;
