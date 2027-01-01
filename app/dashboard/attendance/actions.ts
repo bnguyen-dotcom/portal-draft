@@ -13,11 +13,12 @@ import {
 import { query } from "../../lib/db";
 import { isFamily } from "../../lib/permissions";
 import { today } from "../../lib/school-calendar";
-import { can, getUser } from "../../lib/session";
+import { can, getUser, type User } from "../../lib/session";
 import { isUuid } from "../../lib/uuid";
-import { logAccess } from "../../lib/access";
+import { logAccess, visibleClasses } from "../../lib/access";
 import { loadChartData } from "./chart-data";
 import type { ChartQuery, ChartResult } from "./chart-options";
+import { wasInClass } from "./missing/data";
 import { loadAllowedSchools, restrictChart } from "./scope";
 
 export type RollEntry = {
@@ -29,13 +30,30 @@ export type RollEntry = {
 
 type Roll = {
   schoolId: string;
+  /** Empty when it's for one class, which can have several grades. */
   grade: string;
+  classId?: string;
   day: string;
   changes: (RollEntry & { old_kind: string })[];
 };
 
+/** The class, if it's one this person may take attendance for. */
+async function findClass(user: User, classId: string) {
+  if (!/^\d{1,15}$/.test(String(classId))) return undefined;
+  const params: unknown[] = [classId];
+  const { rows } = await query<{ school_id: string; period: number | null }>(
+    `SELECT c.school_id, c.period FROM public.classes c
+     WHERE c.class_id = $1 AND ${visibleClasses(user, "c", params)}`,
+    params,
+  );
+  return rows[0];
+}
+
 /** Returns a message if anything in the request isn't allowed. */
-function findProblem({ schoolId, grade, day, changes }: Roll) {
+function findProblem(
+  { schoolId, grade, day, changes }: Roll,
+  isByPeriod: boolean,
+) {
   if (
     typeof schoolId !== "string" ||
     typeof grade !== "string" ||
@@ -60,32 +78,37 @@ function findProblem({ schoolId, grade, day, changes }: Roll) {
     if (isExcused(kind) && !excuses.includes(reason)) {
       return "Choose a reason for each excused absence.";
     }
-    if (isPartDay(kind) && hasPeriods(grade) && periods.length === 0) {
+    if (isPartDay(kind) && isByPeriod && periods.length === 0) {
       return "Choose the periods missed for each partial day.";
     }
   }
   return null;
 }
 
-/** Saves one grade's attendance for a day and logs what was changed. */
+/** Saves a grade's or a class's attendance for a day and logs the changes. */
 export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
   const user = await getUser();
   if (!user) redirect("/");
 
   const notAllowed = { error: "You can't take attendance for these students." };
   if (!can(user, "take_attendance")) return notAllowed;
-  const problem = findProblem(roll);
-  if (problem) return { error: problem };
-
-  const { schoolId, grade, day, changes } = roll;
+  const { schoolId, grade, day, changes, classId } = roll;
   try {
+    const taught =
+      classId === undefined ? undefined : await findClass(user, classId);
+    if (classId !== undefined && taught?.school_id !== schoolId) {
+      return notAllowed;
+    }
+    const isByPeriod = taught ? taught.period !== null : hasPeriods(grade);
+    const problem = findProblem(roll, isByPeriod);
+    if (problem) return { error: problem };
     const allowed = await loadAllowedSchools(user);
     if (allowed && !allowed.has(schoolId)) return notAllowed;
     const teacherId = allowed?.get(schoolId) || null;
 
     // One statement, so it all saves or none of it does. Nothing saves unless
     // it's a school day, every student was enrolled in this school and grade
-    // that day, and nobody else has changed the same students meanwhile.
+    // (or class) that day, and nobody else has changed them meanwhile.
     const { rows } = await query<{ ok: boolean }>(
       `WITH input AS (
          SELECT * FROM jsonb_to_recordset($4::jsonb) AS x(
@@ -96,6 +119,8 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
            SELECT 1 FROM public.schools sc
            JOIN public.school_days d USING (district_id)
            WHERE sc.school_id = $1 AND d.day = $3::date
+             AND ($7::bigint IS NULL OR d.school_year = (
+               SELECT school_year FROM public.classes WHERE class_id = $7))
          ) AND NOT EXISTS (
            SELECT 1 FROM input i
            LEFT JOIN public.absences a
@@ -103,9 +128,15 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
            WHERE coalesce(a.kind, 'present') <> i.old_kind OR NOT EXISTS (
              SELECT 1 FROM public.enrollments e
              WHERE e.student_uuid = i.student_uuid AND e.school_id = $1
-               AND e.grade_level = $2 AND e.entry_date <= $3::date
+               AND e.entry_date <= $3::date
                AND coalesce(e.exit_date, 'infinity') >= $3::date
-           ) OR ($6::uuid IS NOT NULL AND NOT EXISTS (
+               AND CASE WHEN $7::bigint IS NULL THEN e.grade_level = $2
+                 ELSE EXISTS (
+                   SELECT 1 FROM public.student_classes g
+                   JOIN public.classes c USING (class_id)
+                   WHERE g.student_uuid = e.student_uuid
+                     AND c.class_id = $7 AND ${wasInClass("$3::date")}) END
+           ) OR ($6::uuid IS NOT NULL AND $7::bigint IS NULL AND NOT EXISTS (
              -- Teachers can only change their current students, this year.
              SELECT 1 FROM public.student_classes g
              JOIN public.classes c USING (class_id)
@@ -138,8 +169,15 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
        ), confirmed AS (
          INSERT INTO public.attendance_rolls
            (school_id, grade_level, day, teacher_id, saved_by)
-         SELECT $1, $2, $3::date, $6::uuid, $5 FROM checked WHERE ok
+         SELECT $1, $2, $3::date, $6::uuid, $5 FROM checked
+         WHERE ok AND $7::bigint IS NULL
          ON CONFLICT (school_id, grade_level, day, teacher_id) DO UPDATE SET
+           saved_by = excluded.saved_by, saved_at = now()
+       ), confirmed_class AS (
+         INSERT INTO public.attendance_class_rolls (class_id, day, saved_by)
+         SELECT $7::bigint, $3::date, $5 FROM checked
+         WHERE ok AND $7::bigint IS NOT NULL
+         ON CONFLICT (class_id, day) DO UPDATE SET
            saved_by = excluded.saved_by, saved_at = now()
        )
        SELECT ok FROM checked`,
@@ -151,12 +189,12 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
           changes.map((change) => ({
             ...change,
             reason: isExcused(change.kind) ? change.reason : "",
-            periods:
-              isPartDay(change.kind) && hasPeriods(grade) ? change.periods : [],
+            periods: isPartDay(change.kind) && isByPeriod ? change.periods : [],
           })),
         ),
         user.username,
         teacherId,
+        classId ?? null,
       ],
     );
     if (!rows[0].ok) {
@@ -166,7 +204,7 @@ export async function saveRoll(roll: Roll): Promise<{ error: string } | null> {
       };
     }
     await logAccess(user, "Took attendance", {
-      detail: `${schoolId}, grade ${grade}, ${day}: ${changes.length} changed`,
+      detail: `${schoolId}, ${classId === undefined ? `grade ${grade}` : `class ${classId}`}, ${day}: ${changes.length} changed`,
     });
   } catch (error) {
     const { code } = error as { code?: string };

@@ -51,12 +51,15 @@ const toEntry = ({ id, kind, reason, periods }: RollStudent): RollEntry => ({
 export default function RollForm({
   schoolId,
   grade,
+  classId,
   day,
   showPeriods,
   students,
 }: {
   schoolId: string;
+  /** Empty when it's for one class. */
   grade: string;
+  classId?: string;
   day: string;
   showPeriods: boolean;
   students: RollStudent[];
@@ -71,7 +74,7 @@ export default function RollForm({
         ? []
         : [{ ...entry, old_kind: before.kind }];
     });
-    return saveRoll({ schoolId, grade, day, changes });
+    return saveRoll({ schoolId, grade, classId, day, changes });
   }, null);
 
   const update = (index: number, change: Partial<RollEntry>) =>

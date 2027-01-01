@@ -6,6 +6,8 @@ import { requireUser } from "../lib/session";
 import { setupMessage } from "./allowed";
 import { canReview } from "./attendance/absences/data";
 import WaitingNotice from "./attendance/absences/waiting-notice";
+import { canSeeMissing } from "./attendance/missing/data";
+import MissingNotice from "./attendance/missing/missing-notice";
 import CalendarCard from "./calendar/calendar-card";
 import WithClock from "./clock/clock-card";
 import FamilyHome from "./family-home";
@@ -42,6 +44,11 @@ async function HomeContent() {
       {canReview(user) && (
         <Suspense>
           <WaitingNotice user={user} />
+        </Suspense>
+      )}
+      {canSeeMissing(user) && (
+        <Suspense>
+          <MissingNotice user={user} />
         </Suspense>
       )}
       <WithClock user={user}>

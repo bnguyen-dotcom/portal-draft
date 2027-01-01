@@ -2,10 +2,15 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
+import { visibleClasses } from "../../../lib/access";
 import { hasPeriods } from "../../../lib/attendance-kinds";
 import { query } from "../../../lib/db";
-import { can, requireUser } from "../../../lib/session";
+import { today as getToday } from "../../../lib/school-calendar";
+import { can, requireUser, type User } from "../../../lib/session";
 import { NoAccess } from "../../allowed";
+import { formatDay } from "../../calendar/days";
+import { isDay } from "../../lists/table-state";
+import { wasInClass } from "../missing/data";
 import { loadScope } from "../scope";
 import RollForm, { type RollStudent } from "./roll-form";
 
@@ -17,6 +22,19 @@ const fieldClass =
   "h-10 max-w-full rounded-lg border border-zinc-400 bg-white px-2 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/30 dark:border-zinc-600 dark:bg-zinc-950";
 const grades = ["K", ...Array.from({ length: 12 }, (_, i) => String(i + 1))];
 
+// The day is $3.
+const studentColumns = `s.id, s.last_name || ', ' || s.first_name AS name,
+  s.student_id, a.kind, a.reason, a.periods, (
+    SELECT jsonb_build_object('part', r.part, 'reason', r.reason,
+      'status', r.status, 'leaves', to_char(r.leaves_at, 'HH24:MI'),
+      'arrives', to_char(r.arrives_at, 'HH24:MI'))
+    FROM public.absence_reports r
+    WHERE r.student_uuid = s.id AND r.status <> 'cancelled'
+      AND $3::date BETWEEN r.first_day AND r.last_day
+    ORDER BY r.reported_at DESC LIMIT 1) AS report`;
+const savedColumns = `r.saved_by, to_char(
+  r.saved_at AT TIME ZONE 'America/Los_Angeles', 'YYYY-MM-DD HH24:MI') AS saved_at`;
+
 /** Teachers get only their own students; `teacherId` is null for others. */
 async function loadRoll(
   school: string,
@@ -27,15 +45,7 @@ async function loadRoll(
   const params = [school, grade, day, teacherId];
   const [students, saved] = await Promise.all([
     query<RollStudent>(
-      `SELECT s.id, s.last_name || ', ' || s.first_name AS name, s.student_id,
-         a.kind, a.reason, a.periods, (
-           SELECT jsonb_build_object('part', r.part, 'reason', r.reason,
-             'status', r.status, 'leaves', to_char(r.leaves_at, 'HH24:MI'),
-             'arrives', to_char(r.arrives_at, 'HH24:MI'))
-           FROM public.absence_reports r
-           WHERE r.student_uuid = s.id AND r.status <> 'cancelled'
-             AND $3 BETWEEN r.first_day AND r.last_day
-           ORDER BY r.reported_at DESC LIMIT 1) AS report
+      `SELECT ${studentColumns}
        FROM public.enrollments e
        JOIN public.students s ON s.id = e.student_uuid
        LEFT JOIN public.absences a ON a.student_uuid = s.id AND a.day = $3
@@ -51,15 +61,61 @@ async function loadRoll(
       params,
     ),
     query<{ saved_by: string; saved_at: string }>(
-      `SELECT saved_by, to_char(saved_at AT TIME ZONE 'America/Los_Angeles',
-         'YYYY-MM-DD HH24:MI') AS saved_at
-       FROM public.attendance_rolls
+      `SELECT ${savedColumns}
+       FROM public.attendance_rolls r
        WHERE school_id = $1 AND grade_level = $2 AND day = $3
          AND teacher_id IS NOT DISTINCT FROM $4::uuid`,
       params,
     ),
   ]);
   return { students: students.rows, saved: saved.rows[0] };
+}
+
+/** One class on one day, if this person may take its attendance. */
+async function loadClassRoll(user: User, classId: string, day: string) {
+  const params: unknown[] = [classId, day];
+  const { rows } = await query<{
+    school_id: string;
+    school_name: string;
+    course_name: string;
+    period: number | null;
+    teacher: string;
+    is_school_day: boolean;
+    saved_by: string | null;
+    saved_at: string | null;
+  }>(
+    `SELECT c.school_id, sc.school_name, c.course_name, c.period,
+       t.first_name || ' ' || t.last_name AS teacher, EXISTS (
+         SELECT 1 FROM public.school_days d
+         WHERE d.district_id = sc.district_id AND d.day = $2
+           AND d.school_year = c.school_year) AS is_school_day,
+       ${savedColumns}
+     FROM public.classes c
+     JOIN public.schools sc ON sc.school_id = c.school_id
+     JOIN public.teachers t ON t.teacher_id = c.teacher_id
+     LEFT JOIN public.attendance_class_rolls r
+       ON r.class_id = c.class_id AND r.day = $2
+     WHERE c.class_id = $1 AND ${visibleClasses(user, "c", params)}`,
+    params,
+  );
+  const [item] = rows;
+  if (!item) return null;
+  const { rows: students } = await query<RollStudent>(
+    `SELECT ${studentColumns}
+     FROM public.classes c
+     JOIN public.student_classes g USING (class_id)
+     JOIN public.students s ON s.id = g.student_uuid
+     JOIN public.enrollments e ON e.student_uuid = s.id
+       AND e.school_id = c.school_id
+       AND e.entry_date <= $3::date
+       AND coalesce(e.exit_date, 'infinity') >= $3::date
+     LEFT JOIN public.absences a ON a.student_uuid = s.id AND a.day = $3::date
+     WHERE c.class_id = $1 AND c.school_id = $2
+       AND ${wasInClass("$3::date")}
+     ORDER BY s.last_name, s.first_name, s.id`,
+    [classId, item.school_id, day],
+  );
+  return { ...item, students };
 }
 
 /** The grades of a teacher's students this year. */
@@ -78,6 +134,80 @@ async function loadTaughtGrades(teacherId: string) {
   );
 }
 
+/** Opened from the list of missing attendance. */
+async function ClassRoll({
+  user,
+  classId,
+  day,
+}: {
+  user: User;
+  classId: string;
+  day: string;
+}) {
+  const roll = await loadClassRoll(user, classId, day).catch((error: Error) => {
+    console.error("Loading class attendance failed:", error.message);
+    return undefined;
+  });
+  if (roll === undefined) return loadError;
+  if (!roll) return <NoAccess />;
+  const name = roll.period === null ? "Homeroom" : roll.course_name;
+  return (
+    <>
+      <p className="mb-6 text-sm">
+        <Link
+          href={`/dashboard/attendance/missing?day=${day}`}
+          className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+        >
+          Back to missing attendance
+        </Link>
+      </p>
+      <h2 className="text-xl font-semibold">
+        {roll.period !== null && `Period ${roll.period}: `}
+        {name}, {roll.teacher}
+      </h2>
+      <p className="mb-4">
+        {roll.school_name} ·{" "}
+        {formatDay(day, {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        })}
+      </p>
+      {day > getToday() ? (
+        <p>That day hasn&apos;t happened yet.</p>
+      ) : !roll.is_school_day ? (
+        <p>That wasn&apos;t a school day for this class.</p>
+      ) : roll.students.length === 0 ? (
+        <p>Nobody was in this class that day.</p>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+            Everyone is present unless you change it.
+            {roll.saved_by &&
+              ` Last confirmed by ${roll.saved_by} on ${roll.saved_at}.`}
+          </p>
+          <RollForm
+            key={`${classId} ${day} ${roll.saved_at}`}
+            schoolId={roll.school_id}
+            grade=""
+            classId={classId}
+            day={day}
+            showPeriods={roll.period !== null}
+            students={roll.students}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+const loadError = (
+  <p role="alert" className="text-red-600 dark:text-red-400">
+    Couldn&apos;t load attendance. Please try again later.
+  </p>
+);
+
 async function Daily({
   searchParams,
 }: Pick<PageProps<"/dashboard/attendance/daily">, "searchParams">) {
@@ -89,16 +219,15 @@ async function Daily({
     console.error("Loading daily attendance failed:", error.message);
     return undefined;
   };
-  const error = (
-    <p role="alert" className="text-red-600 dark:text-red-400">
-      Couldn&apos;t load attendance. Please try again later.
-    </p>
-  );
   // The day decides the school year, so any year in the URL is ignored.
   const requested =
-    typeof params.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(params.day)
+    typeof params.day === "string" && isDay(params.day)
       ? params.day
       : undefined;
+  if (typeof params.class === "string" && requested) {
+    if (!/^\d{1,15}$/.test(params.class)) return <NoAccess />;
+    return <ClassRoll user={user} classId={params.class} day={requested} />;
+  }
   const startYear =
     requested &&
     Number(requested.slice(0, 4)) - (requested.slice(5) < "07-01" ? 1 : 0);
@@ -106,7 +235,7 @@ async function Daily({
     ...params,
     year: startYear ? `${startYear}-${startYear + 1}` : undefined,
   }).catch(failed);
-  if (scope === undefined) return error;
+  if (scope === undefined) return loadError;
   if (scope === null) return <p>There&apos;s no school calendar yet.</p>;
 
   const { school, schools, days, today, district, teacherId } = scope;
@@ -196,7 +325,7 @@ async function Daily({
       ) : isPastYear ? (
         <p>You can only take attendance for this school year.</p>
       ) : !roll ? (
-        error
+        loadError
       ) : roll.students.length === 0 ? (
         <p>
           {teacherId

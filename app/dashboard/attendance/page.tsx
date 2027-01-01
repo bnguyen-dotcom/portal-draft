@@ -19,6 +19,8 @@ import Allowed, { NoAccess } from "../allowed";
 import { loadScope, restrictChart } from "./scope";
 import { canReview } from "./absences/data";
 import WaitingNotice from "./absences/waiting-notice";
+import { canSeeMissing } from "./missing/data";
+import MissingNotice from "./missing/missing-notice";
 
 export const metadata: Metadata = {
   title: "Attendance | Portal",
@@ -158,6 +160,11 @@ async function Overview({
           <WaitingNotice user={user} isAlways />
         </Suspense>
       )}
+      {canSeeMissing(user) && (
+        <Suspense>
+          <MissingNotice user={user} isAlways />
+        </Suspense>
+      )}
       <Form
         key={JSON.stringify(query)}
         action="/dashboard/attendance"
@@ -233,6 +240,20 @@ async function Overview({
             Reports cover {school?.school_name ?? "all schools"} in {schoolYear}
             . California takes attendance online, not as PDFs. Use the PDFs to
             check, sign and keep on file.
+            {canSeeMissing(user) && (
+              <>
+                {" "}
+                Students count as present on days nobody took attendance, so
+                check{" "}
+                <Link
+                  href="/dashboard/attendance/missing"
+                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  missing attendance
+                </Link>{" "}
+                first.
+              </>
+            )}
           </p>
           <div className="grid gap-4 md:grid-cols-2">
             <section className={cardClass}>
