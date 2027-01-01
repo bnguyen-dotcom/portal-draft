@@ -1,6 +1,8 @@
 import Link from "next/link";
 import pg from "pg";
+import { logAccess } from "../lib/access";
 import { query } from "../lib/db";
+import type { User } from "../lib/session";
 import FilterButton from "./lists/filter-button";
 import { sizeQuery } from "./lists/page-size";
 import Pager from "./lists/pager";
@@ -20,6 +22,13 @@ import {
 import UrlSearch from "./lists/url-search";
 import UrlTable from "./lists/url-table";
 
+/**
+ * Private messages, and what families write or attach about an absence. The
+ * whole table is left out, because searching could reveal a hidden column. It
+ * goes by how the names start, so later tables like these are hidden too.
+ */
+const isPrivate = (table: string) => /^(message|absence_)/.test(table);
+
 /** Lists the tables in the "public" schema and loads a page of one of them. */
 async function loadTable(
   requested: string | undefined,
@@ -30,7 +39,9 @@ async function loadTable(
      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
      ORDER BY table_name`,
   );
-  const tables = rows.map((row) => row.table_name);
+  const tables = rows
+    .map((row) => row.table_name)
+    .filter((name) => !isPrivate(name));
 
   // Only names that really exist are used, so the URL can't inject SQL.
   const selected = tables.find((name) => name === requested) ?? tables[0];
@@ -123,9 +134,11 @@ function formatValue(value: unknown) {
 }
 
 export default async function DatabaseView({
+  user,
   table,
   urlParams,
 }: {
+  user: User;
   table?: string;
   urlParams: Record<string, string | string[] | undefined>;
 }) {
@@ -152,6 +165,16 @@ export default async function DatabaseView({
   }
 
   const { rows, ...counts } = data.page;
+  await logAccess(user, "Opened table", {
+    detail: [
+      selected,
+      `page ${counts.page}`,
+      state.search && `search: ${state.search}`,
+      Object.keys(state.filters).length > 0 && "filtered",
+    ]
+      .filter(Boolean)
+      .join(", "),
+  });
   const shared = { path: "/dashboard/tables", state };
   const list = {
     ...shared,
