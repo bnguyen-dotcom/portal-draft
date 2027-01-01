@@ -54,10 +54,11 @@ async function loadOptions(user: User, fields: Field[]) {
 
 async function AddRecord({
   params,
-}: Pick<PageProps<"/dashboard/add/[table]">, "params">) {
+  searchParams,
+}: PageProps<"/dashboard/add/[table]">) {
   const user = await requireUser();
 
-  const { table } = await params;
+  const [{ table }, { student }] = await Promise.all([params, searchParams]);
   if (!Object.hasOwn(forms, table)) notFound();
   if (!canAdd(user, table)) return <NoAccess />;
   const form = forms[table];
@@ -99,6 +100,11 @@ async function AddRecord({
           cancelHref={form.cancelHref}
           fields={form.fields}
           options={options}
+          initialValues={
+            form.belongsToStudent && typeof student === "string"
+              ? { student_id: student.slice(0, 10) }
+              : undefined
+          }
         />
       )}
     </>
@@ -107,6 +113,7 @@ async function AddRecord({
 
 export default function AddRecordPage({
   params,
+  searchParams,
 }: PageProps<"/dashboard/add/[table]">) {
   return (
     <main className="flex-1 bg-zinc-100 px-4 py-12 font-sans dark:bg-black">
@@ -118,7 +125,7 @@ export default function AddRecordPage({
           ← Home
         </Link>
         <Suspense fallback={<p>Loading…</p>}>
-          <AddRecord params={params} />
+          <AddRecord params={params} searchParams={searchParams} />
         </Suspense>
       </div>
     </main>

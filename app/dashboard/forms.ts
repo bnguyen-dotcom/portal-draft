@@ -1,4 +1,5 @@
 import { can, type User } from "../lib/session";
+import { COMPLETED, exitReasons } from "./students/[id]/enrollments/rules";
 
 export type Field = {
   name: string;
@@ -108,7 +109,12 @@ export const forms: Record<string, TableForm> = {
       { name: "grade_level", label: "Grade level", required: true },
       { name: "entry_date", label: "Entry date", type: "date", required: true },
       { name: "exit_date", label: "Exit date", type: "date" },
-      { name: "exit_reason", label: "Exit reason" },
+      {
+        name: "exit_reason",
+        label: "Exit reason",
+        type: "select",
+        options: [...Object.keys(exitReasons), COMPLETED],
+      },
     ],
   },
   guardians: {

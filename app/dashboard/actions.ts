@@ -21,6 +21,8 @@ function describeError(code: string | undefined) {
       return "A record with that ID already exists.";
     case "23503":
       return "Those records don't match. Check that they're in the same district.";
+    case "23P01":
+      return "They're already enrolled on some of those days. End that enrollment on their profile first.";
     case "23514":
       return "The exit date can't be before the entry date.";
     case "22007":
@@ -167,6 +169,14 @@ export async function addRecord(
       params,
     );
     path = newRecordPath(table, rows[0]);
+    if (table === "enrollments" && !rows[0].exit_date) {
+      // Someone who left and came back.
+      await query(
+        `UPDATE public.students SET status = 'Active', updated_by = $2
+         WHERE id = $1 AND status <> 'Active'`,
+        [studentId, user.username],
+      );
+    }
     await logAccess(user, form.title, {
       studentId: table === "students" ? rows[0].id : studentId,
     });
@@ -210,6 +220,20 @@ export async function updateStudent(
     .join(", ");
   const params: unknown[] = [id, version, ...changes.map(([, value]) => value)];
   try {
+    if (values.status !== "Active" && (await canSeeStudent(user, id))) {
+      // Changing only the status would leave them counted as attending.
+      const open = await query(
+        `SELECT 1 FROM public.enrollments e
+         JOIN public.students s ON s.id = e.student_uuid
+         WHERE s.id = $1 AND e.exit_date IS NULL AND s.status <> $2`,
+        [id, values.status],
+      );
+      if (open.rows.length > 0) {
+        return fail(
+          "They're still enrolled. End their enrollment at the bottom of their profile, and their status changes with it.",
+        );
+      }
+    }
     const { rows } = await query(
       `UPDATE public.students s SET ${assignments}
        WHERE id = $1 AND updated_at = $2::timestamptz
