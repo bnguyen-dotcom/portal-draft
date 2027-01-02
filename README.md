@@ -20,6 +20,14 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Tests
+
+```bash
+npm test
+```
+
+The tests in `tests/` check attendance, enrollments, guardians, permissions and backups. They use a temporary database built from `migrations/`, never the real ones. Every deployment runs them first (see `amplify.jsonc`), and a failing test stops it, so the site keeps its current version. New files in `migrations/` are applied before the tests run, so those changes stay.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
