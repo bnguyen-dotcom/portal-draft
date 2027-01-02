@@ -8,6 +8,7 @@ import { query } from "../lib/db";
 import { can, getUser, type User } from "../lib/session";
 import { canAdd, forms, studentEditFields } from "./forms";
 import { parseForm } from "./parse-form";
+import { keepOnePrimary } from "./students/[id]/guardians/data";
 
 export type FormState = {
   error: string;
@@ -176,6 +177,9 @@ export async function addRecord(
          WHERE id = $1 AND status <> 'Active'`,
         [studentId, user.username],
       );
+    }
+    if (table === "guardians" && parsed.columns.is_primary) {
+      await keepOnePrimary(rows[0].guardian_id, user.username);
     }
     await logAccess(user, form.title, {
       studentId: table === "students" ? rows[0].id : studentId,

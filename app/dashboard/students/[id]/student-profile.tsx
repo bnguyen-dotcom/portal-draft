@@ -5,9 +5,10 @@ import { query } from "../../../lib/db";
 import { can, type User } from "../../../lib/session";
 import DataTable from "../../lists/data-table";
 import type { Column } from "../../lists/table-state";
-import { linkClass, primaryClass } from "../../grades/styles";
+import { linkClass, mutedClass, primaryClass } from "../../grades/styles";
 import Card from "./card";
 import { loadEditable } from "./enrollments/data";
+import { type Guardian, loadRemoved } from "./guardians/data";
 import StudentDocuments from "./student-documents";
 
 type Student = Record<
@@ -37,45 +38,35 @@ type Enrollment = {
   exit_reason: string | null;
 };
 
-type Guardian = {
-  guardian_id: string;
-  first_name: string;
-  last_name: string;
-  relationship: string | null;
-  phone: string | null;
-  email: string | null;
-  preferred_language: string | null;
-  is_primary: boolean;
-  can_pick_up: boolean;
-  can_view_records: boolean;
-};
-
 async function loadRecord(id: string, user: User) {
-  const [students, enrollments, guardians, editable] = await Promise.all([
-    query<Student>(
-      `SELECT s.*, d.district_name
+  const [students, enrollments, guardians, editable, removed] =
+    await Promise.all([
+      query<Student>(
+        `SELECT s.*, d.district_name
        FROM public.students s JOIN public.districts d USING (district_id)
        WHERE s.id = $1`,
-      [id],
-    ),
-    query<Enrollment>(
-      `SELECT e.*, sc.school_name
+        [id],
+      ),
+      query<Enrollment>(
+        `SELECT e.*, sc.school_name
        FROM public.enrollments e JOIN public.schools sc USING (school_id)
        WHERE e.student_uuid = $1 ORDER BY e.entry_date DESC`,
-      [id],
-    ),
-    query<Guardian>(
-      `SELECT * FROM public.guardians WHERE student_uuid = $1 AND $2
+        [id],
+      ),
+      query<Guardian>(
+        `SELECT * FROM public.guardians WHERE student_uuid = $1 AND $2
        ORDER BY is_primary DESC, last_name, first_name`,
-      [id, can(user, "guardians")],
-    ),
-    loadEditable(user, id),
-  ]);
+        [id, can(user, "guardians")],
+      ),
+      loadEditable(user, id),
+      loadRemoved(user, id),
+    ]);
   return {
     student: students.rows[0],
     enrollments: enrollments.rows,
     guardians: guardians.rows,
     editable,
+    removed,
   };
 }
 
@@ -118,7 +109,7 @@ export default async function StudentProfile({
     );
   }
 
-  const { student, enrollments, guardians, editable } = record;
+  const { student, enrollments, guardians, editable, removed } = record;
   if (!student) notFound();
 
   const cityLine = [
@@ -157,10 +148,24 @@ export default async function StudentProfile({
           <div className="flex flex-col gap-8">
             {guardians.map((guardian) => (
               <div key={guardian.guardian_id}>
-                <h3 className="mb-3 font-semibold">
-                  {guardian.first_name} {guardian.last_name}
-                  {guardian.is_primary && " (primary)"}
-                </h3>
+                <div className="mb-3 flex items-baseline justify-between gap-4">
+                  <h3 className="min-w-0 font-semibold break-words">
+                    {guardian.first_name} {guardian.last_name}
+                    {guardian.is_primary && " (primary)"}
+                  </h3>
+                  {can(user, "edit_students") && (
+                    <Link
+                      href={`/dashboard/students/${id}/guardians/${encodeURIComponent(guardian.guardian_id)}`}
+                      className={`shrink-0 text-sm ${linkClass}`}
+                    >
+                      Edit
+                      <span className="sr-only">
+                        {" "}
+                        {guardian.first_name} {guardian.last_name}
+                      </span>
+                    </Link>
+                  )}
+                </div>
                 <Details
                   items={[
                     ["Relationship", guardian.relationship],
@@ -174,6 +179,30 @@ export default async function StudentProfile({
               </div>
             ))}
           </div>
+          {removed.length > 0 && (
+            <details className={`mt-6 ${mutedClass}`}>
+              <summary className="cursor-pointer">
+                Removed guardians ({removed.length})
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {removed.map((guardian) => (
+                  <li key={guardian.change_id}>
+                    {guardian.name}
+                    {guardian.relationship && ` (${guardian.relationship})`},
+                    removed by {guardian.changed_by} on {guardian.changed_at}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {can(user, "edit_students") && (
+            <Link
+              href={`/dashboard/add/guardians?student=${student.student_id}`}
+              className={`mt-6 inline-flex items-center ${primaryClass}`}
+            >
+              Add guardian
+            </Link>
+          )}
         </Card>
       )}
       {can(user, "documents") && (
