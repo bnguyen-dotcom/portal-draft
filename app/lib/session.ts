@@ -42,6 +42,8 @@ export type User = {
   scope: Scope;
   /** They must use an authenticator app, and this session didn't. */
   lacksTwoStep: boolean;
+  /** The main admin, who can download every record and put a backup back. */
+  canBackUp: boolean;
   look: Look;
   /** Where the tabs are. */
   tabs: TabsPlace;
@@ -120,6 +122,7 @@ type UserRow = {
   group_settings: Settings | null;
   used_two_step: boolean;
   skips_two_step: boolean;
+  can_back_up: boolean;
   messages_on: boolean;
   look: unknown;
   notice_count: number;
@@ -188,6 +191,7 @@ export async function loadUser(token: string): Promise<User | null> {
     scope: getScope(group, row),
     lacksTwoStep:
       needsTwoStep(group) && !row.skips_two_step && !row.used_two_step,
+    canBackUp: group === "admin" && row.can_back_up,
     look: readLook(row.look),
     tabs: readTabs(row.look),
     chart: readChart(row.look),

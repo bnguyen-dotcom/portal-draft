@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { requireUser } from "../../lib/session";
-import { boxClass, mutedClass } from "../grades/styles";
+import { boxClass, linkClass, mutedClass } from "../grades/styles";
 import { areMessagesOn } from "../messages/data";
 import FamilyTabs from "../students/[id]/family-tabs";
 import MessagesSwitch from "./messages-switch";
@@ -48,6 +49,17 @@ async function PortalSettings() {
         </p>
       ) : (
         <MessagesSwitch isOn={isOn} />
+      )}
+      {user.canBackUp && (
+        <>
+          <h3 className="mt-6 font-semibold">Backups</h3>
+          <p className={`mt-1 mb-2 max-w-xl ${mutedClass}`}>
+            Download every record in the portal, or put a backup back.
+          </p>
+          <Link href="/dashboard/settings/backups" className={linkClass}>
+            Open backups
+          </Link>
+        </>
       )}
     </section>
   );

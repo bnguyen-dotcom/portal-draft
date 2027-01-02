@@ -10,7 +10,10 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (value) => value);
 async function getConfig(): Promise<pg.PoolConfig> {
   // Amplify sets these when the app has a backend. The connector signs in with
   // temporary AWS credentials, so there is no database password to store.
-  if (process.env.AMPLIFY_BACKEND_BRANCH_ARN || process.env.AMPLIFY_BACKEND_URL) {
+  if (
+    process.env.AMPLIFY_BACKEND_BRANCH_ARN ||
+    process.env.AMPLIFY_BACKEND_URL
+  ) {
     return createDatabaseConnector().pgConfig();
   }
 
@@ -38,15 +41,30 @@ async function createPool() {
 
 let poolPromise: Promise<pg.Pool> | undefined;
 
+function getPool() {
+  poolPromise ??= createPool().catch((error) => {
+    poolPromise = undefined; // Let the next query try again.
+    throw error;
+  });
+  return poolPromise;
+}
+
 /** Runs a query on the shared connection pool. Use in server code only. */
 export async function query<Row extends pg.QueryResultRow>(
   text: string,
   params?: unknown[],
 ) {
-  poolPromise ??= createPool().catch((error) => {
-    poolPromise = undefined; // Let the next query try again.
-    throw error;
-  });
-  const pool = await poolPromise;
+  const pool = await getPool();
   return pool.query<Row>(text, params);
+}
+
+export type Connection = Pick<pg.PoolClient, "query">;
+
+/**
+ * Takes one connection for several queries in a transaction. Call `release`
+ * when done, with true to close the connection if something went wrong.
+ */
+export async function connect() {
+  const pool = await getPool();
+  return pool.connect();
 }

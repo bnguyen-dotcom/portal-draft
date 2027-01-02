@@ -1,7 +1,9 @@
+import type { Readable } from "node:stream";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
@@ -82,6 +84,18 @@ export function createDownloadUrl(Key: string, fileName: string) {
     }),
     { expiresIn: LINK_SECONDS },
   );
+}
+
+/** Opens a file to read it a piece at a time. */
+export async function readFile(Key: string) {
+  const { client, Bucket } = getStorage();
+  const { Body } = await client.send(new GetObjectCommand({ Bucket, Key }));
+  return Body as Readable;
+}
+
+export async function saveFile(Key: string, Body: Buffer) {
+  const { client, Bucket } = getStorage();
+  await client.send(new PutObjectCommand({ Bucket, Key, Body }));
 }
 
 export async function deleteFile(Key: string) {
